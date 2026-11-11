@@ -305,6 +305,35 @@
           - all:
               - managed_exception: { frame_contains: "SkillHelper.GetEffectivePartyLeaderForSkill" }
               - managed_exception: { type_contains: "IndexOutOfRange" }
+          # A weapon (not a banner) in a hero's banner slot — the daily banner check casts it to
+          # BannerComponent (clients a2b267f4 / WEDQJ8); campaign.banner_slot_holds_weapon_invalidcast owns it.
+          - all:
+              - managed_exception: { frame_contains: "BannerCampaignBehavior.DailyTickHero" }
+              - managed_exception: { type_contains: "InvalidCast" }
+          # A workshop type without an id on the clan screen's income list — the icon widget passes null to
+          # BrushWidget.SetState (client 2026-10-14); interface.clan_workshop_type_without_id owns it.
+          - all:
+              - managed_exception: { type_contains: "ArgumentNullException" }
+              - managed_exception: { frame_contains: "BrushWidget.SetState" }
+              - any:
+                  - managed_exception: { frame_contains: "ClanWorkshopTypeVisualBrushWidget" }
+                  - managed_exception: { frame_contains: "ClanIncomeTuple" }
+          # A patrol whose home is a village (no Town) - vanilla's patrol size limit walks HomeSettlement.Town.Buildings
+          # (report 9f098d98, save made with a patrol mod, loaded without it); campaign.patrol_home_without_town_nre owns it.
+          # The NRE usually arrives wrapped in TargetInvocationException (MapScreen..ctor), hence stack_contains.
+          - all:
+              - any:
+                  - managed_exception: { frame_contains: "DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit" }
+                  - managed_exception: { stack_contains: "DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit" }
+              - any:
+                  - managed_exception: { type_contains: "NullReference" }
+                  - managed_exception: { stack_contains: "System.NullReferenceException" }
+          # MovementOrder's static initializer failed outside a mission (it reads Mission.Current) and .NET
+          # cached the failure - every battle then dies in Formation.Reset (crash 016cce1c);
+          # mission.movement_order_type_init_dead owns it.
+          - all:
+              - managed_exception: { type_contains: "TypeInitializationException" }
+              - managed_exception: { message_contains: "TaleWorlds.MountAndBlade.MovementOrder" }
           # A non-bandit clan with no leader at its daily tick — game code on top, a mod-added clan
           # underneath (client 33ec76f3); campaign.leaderless_clan_daily_tick_nre owns it.
           - all:
@@ -342,6 +371,26 @@
           # mission.change_location_orphan_agent_nre owns it.
           - all:
               - managed_exception: { frame_contains: "ChangeLocationBehavior.GetAvailability" }
+              - managed_exception: { type_contains: "NullReference" }
+          # An item with no category (an empty shell left by a removed or broken item mod) added to a
+          # town's stock — game code on top, the mod that moved the item underneath (client f2c9f981);
+          # campaign.item_without_category owns it.
+          - all:
+              - managed_exception: { frame_contains: "TownMarketData.GetCategoryData" }
+              - managed_exception: { type_contains: "ArgumentNull" }
+          # A mod teleported a DEAD hero into a settlement; the game revived the corpse and the
+          # development listener read the HeroDeveloper OnDeath had cleared (BUTR RCQYM7);
+          # campaign.dead_hero_teleport owns it.
+          - all:
+              - managed_exception: { frame_contains: "CharacterDevelopmentCampaignBehavior.OnHeroActivated" }
+              - managed_exception: { frame_contains: "TeleportHeroAction" }
+              - managed_exception: { type_contains: "NullReference" }
+          # An empty save-borne copy of a stock troop (no skills) spawned in a mission - game code on top,
+          # the mod that kept the troop across campaigns long gone (client 2026-10-28, c26486ca);
+          # mission.spawn_empty_troop_copy owns it.
+          - all:
+              - managed_exception: { frame_contains: "BasicCharacterObject.GetStepSize" }
+              - managed_exception: { frame_contains: "Mission.SpawnAgent" }
               - managed_exception: { type_contains: "NullReference" }
 
 # Generic on purpose — no mod name, no member name, no game version is hardcoded here. The
@@ -2847,10 +2896,135 @@
       - "Après avoir supprimé Faster Ships, essayez de charger votre sauvegarde existante d'abord — le tableau des coques revient à celui valide du DLC, donc il devrait cesser de planter sans nouvelle partie. Si cela plante toujours, lancez une nouvelle campagne."
       - "NE désactivez PAS vos autres mods un par un, et NE reconstruisez PAS les shaders ni ne changez les pilotes — le journal nomme déjà Faster Ships, et il s'agit d'un bug mémoire natif que ceux-ci ne corrigeront pas."
       - "Pourquoi Crash Doctor ne peut pas l'absorber : c'est une corruption mémoire native (AccessViolation) sur un thread travailleur parallèle dans le code même du DLC. .NET ne permet pas de capturer en toute sécurité les erreurs d'état corrompu, et en absorber une risque de corrompre silencieusement votre sauvegarde — un plantage propre est plus sûr."
+  # Narrowed 2026-11-09 (BUTR 604K0S): only with Faster Ships evidence. Without it the AV goes to
+  # engine.warsails_ship_visual_removed_av below instead of telling the player to remove a mod
+  # they do not have.
   match:
     all:
       - managed_exception: { frame_contains: "NavalMobilePartyVisual" }
       - managed_exception: { type_contains: "AccessViolation" }
+      - any:
+          - module_list: { id: "faster_ships", has: "true" }
+          - log_line: { contains: "faster_ships.xml" }
+
+# The same AV signature WITHOUT Faster Ships (BUTR 604K0S, 2026-11-09: 1.4.8, ~70 mods, no ship-data
+# mod). The card above used to fire on every NavalMobilePartyVisual AV and told the player to remove a
+# mod they did not have. IL read off the archived 1.4.8 NavalDLC.View.dll: the reported offset 0x472
+# follows `ShipEntity.SetLocalFrame(ref frame, true)` at 0x46d inside the loop over
+# _shipToBlockadeShipVisualCache — the idle "rocking" animation of the ships of a naval blockade,
+# writing to a ship entity whose native object is already gone. Other offsets in the method touch
+# other ship entities the same way. Native call on a worker thread: no guard, recognizer only.
+- id: engine.warsails_ship_visual_removed_av
+  category: managed
+  severity: critical
+  confidence: medium
+  evidence_source: "BUTR report 604K0S (2026-11-09) — 1.4.8, .NET Framework, ~70 mods, no Faster Ships: AccessViolationException at NavalMobilePartyVisual.UpdateEntityPosition IL 1138 (0x472, after GameEntity.SetLocalFrame on BlockadeShipVisual.ShipEntity) ← NavalMobilePartyVisual.Tick ← NavalMobilePartyVisualManager.OnTick ← TWParallel. IL verified against the archived 1.4.8 NavalDLC.View.dll."
+  requires_sources: [managed_exception]
+  title:
+    en: "War Sails crashed moving a ship on the campaign map — the ship's model was already gone"
+    ru: "War Sails упал, двигая корабль на карте кампании — модели корабля уже не было"
+    zh: "War Sails 在战役地图上移动船只时崩溃——船只模型已不存在"
+    zht: "War Sails 在戰役地圖上移動船隻時崩潰——船隻模型已不存在"
+    tr: "War Sails sefer haritasında bir gemiyi hareket ettirirken çöktü — geminin modeli artık yoktu"
+    fr: "War Sails a planté en déplaçant un navire sur la carte de campagne — le modèle du navire n'existait plus"
+  description:
+    en: |
+      The official War Sails DLC moves the 3D models of ships on the campaign map every frame (in
+      the reported case: the gently rocking ships of a naval blockade). One of those models had
+      already been removed by the engine while the DLC still held it, and moving it is a hard
+      engine crash. No ship-data mod such as Faster Ships is involved here.
+
+      What removes the model is usually a mod that buys, sells, transfers or destroys ships on the
+      map, or a ship that left the blockade in an unusual way. The DLC code is not at fault on its
+      own, and Crash Doctor cannot catch this: it happens in the engine's machine code on a
+      background thread.
+    ru: |
+      Официальное DLC War Sails каждый кадр двигает 3D-модели кораблей на карте кампании (в
+      разобранном случае — покачивание кораблей морской блокады). Одну из этих моделей движок уже
+      удалил, а DLC продолжало её держать, и попытка её сдвинуть — жёсткий вылет движка. Мод с
+      данными кораблей вроде Faster Ships тут ни при чём.
+
+      Модель обычно удаляет мод, который покупает, продаёт, передаёт или уничтожает корабли на
+      карте, или корабль, покинувший блокаду необычным путём. Само DLC не виновато, а перехватить
+      это Crash Doctor не может: вылет происходит в машинном коде движка в фоновом потоке.
+    zh: |
+      官方 War Sails DLC 每一帧都会移动战役地图上船只的 3D 模型（在报告的案例中：海上封锁中轻轻摇晃的
+      船只）。其中一个模型已被引擎移除，而 DLC 仍在使用它，移动它会导致引擎直接崩溃。这里不涉及
+      Faster Ships 之类的船只数据模组。
+
+      移除模型的通常是在地图上购买、出售、转移或摧毁船只的模组，或者以不寻常方式离开封锁的船只。
+      DLC 本身并没有错，Crash Doctor 也无法拦截：崩溃发生在引擎的机器码中，并且在后台线程上。
+    zht: |
+      官方 War Sails DLC 每一幀都會移動戰役地圖上船隻的 3D 模型（在報告的案例中：海上封鎖中輕輕搖晃的
+      船隻）。其中一個模型已被引擎移除，而 DLC 仍在使用它，移動它會導致引擎直接崩潰。這裡不涉及
+      Faster Ships 之類的船隻資料模組。
+
+      移除模型的通常是在地圖上購買、出售、轉移或摧毀船隻的模組，或者以不尋常方式離開封鎖的船隻。
+      DLC 本身並沒有錯，Crash Doctor 也無法攔截：崩潰發生在引擎的機器碼中，並且在背景執行緒上。
+    tr: |
+      Resmî War Sails DLC'si sefer haritasındaki gemilerin 3B modellerini her karede hareket ettirir
+      (bildirilen vakada: deniz ablukasındaki hafifçe sallanan gemiler). Bu modellerden biri motor
+      tarafından zaten kaldırılmıştı, DLC ise onu hâlâ tutuyordu; onu hareket ettirmek motorun sert
+      bir çökmesidir. Faster Ships gibi bir gemi verisi modu burada söz konusu değil.
+
+      Modeli genellikle haritada gemi satın alan, satan, aktaran veya yok eden bir mod ya da ablukadan
+      alışılmadık bir şekilde ayrılan bir gemi kaldırır. DLC kendi başına suçlu değildir ve Crash
+      Doctor bunu yakalayamaz: çökme motorun makine kodunda, arka plan iş parçacığında olur.
+    fr: |
+      Le DLC officiel War Sails déplace à chaque image les modèles 3D des navires sur la carte de
+      campagne (dans le cas signalé : les navires d'un blocus naval qui tanguent doucement). L'un de
+      ces modèles avait déjà été supprimé par le moteur alors que le DLC le tenait encore, et le
+      déplacer provoque un plantage dur du moteur. Aucun mod de données de navires comme Faster
+      Ships n'est en cause ici.
+
+      Ce qui supprime le modèle est généralement un mod qui achète, vend, transfère ou détruit des
+      navires sur la carte, ou un navire qui a quitté le blocus de façon inhabituelle. Le code du DLC
+      n'est pas fautif à lui seul, et Crash Doctor ne peut pas intercepter ce plantage : il se produit
+      dans le code machine du moteur, sur un thread d'arrière-plan.
+  fix:
+    en:
+      - "Do NOT delete NavalDLC — it is the official War Sails DLC, part of your game."
+      - "Look in your mod list for mods that buy, sell, transfer or destroy ships on the campaign map (auto-buy ships, fleet or clan management, garrison and party overhauls). Turn their ship features off in MCM, or disable them one at a time, load the same save and let time run past the spot where it crashed."
+      - "If the crash keeps happening near one blockaded or besieged town, avoid fast-forwarding there for a while — the crash only happens while those ships are being animated."
+      - "Do NOT rebuild shaders or change drivers — this is not a graphics problem."
+      - "Why Crash Doctor can't stop it: the crash happens inside the engine's own machine code on a background thread, after the model is already gone."
+    ru:
+      - "НЕ удаляй NavalDLC — это официальное DLC War Sails, часть игры."
+      - "Найди в списке модов те, что покупают, продают, передают или уничтожают корабли на карте (автопокупка кораблей, управление флотом или кланом, переделки гарнизонов и отрядов). Выключи у них функции кораблей в MCM или отключай их по одному, загружай тот же сейв и проматывай время мимо места вылета."
+      - "Если вылет повторяется у одного города в блокаде или осаде, какое-то время не проматывай время рядом с ним — вылет бывает только пока эти корабли анимируются."
+      - "НЕ пересобирай шейдеры и не меняй драйверы — это не проблема графики."
+      - "Почему Crash Doctor не может это остановить: вылет происходит в машинном коде самого движка в фоновом потоке, когда модели уже нет."
+    zh:
+      - "不要删除 NavalDLC——它是官方 War Sails DLC，属于你的游戏。"
+      - "在模组列表中找出会在战役地图上购买、出售、转移或摧毁船只的模组（自动购船、舰队或家族管理、驻军和部队改造）。在 MCM 中关闭它们的船只功能，或逐个禁用，读取同一存档并让时间流过崩溃的位置。"
+      - "如果崩溃总是发生在某个被封锁或被围攻的城镇附近，暂时不要在那里快进时间——只有在这些船只播放动画时才会崩溃。"
+      - "不要重建着色器或更换驱动——这不是图形问题。"
+      - "为什么 Crash Doctor 无法阻止：崩溃发生在引擎自身的机器码中，在后台线程上，而此时模型已经不存在。"
+    zht:
+      - "不要刪除 NavalDLC——它是官方 War Sails DLC，屬於你的遊戲。"
+      - "在模組列表中找出會在戰役地圖上購買、出售、轉移或摧毀船隻的模組（自動購船、艦隊或家族管理、駐軍和部隊改造）。在 MCM 中關閉它們的船隻功能，或逐個停用，讀取同一存檔並讓時間流過崩潰的位置。"
+      - "如果崩潰總是發生在某個被封鎖或被圍攻的城鎮附近，暫時不要在那裡快轉時間——只有在這些船隻播放動畫時才會崩潰。"
+      - "不要重建著色器或更換驅動——這不是圖形問題。"
+      - "為什麼 Crash Doctor 無法阻止：崩潰發生在引擎自身的機器碼中，在背景執行緒上，而此時模型已經不存在。"
+    tr:
+      - "NavalDLC'yi SİLME — bu resmî War Sails DLC'sidir, oyununun bir parçasıdır."
+      - "Mod listende sefer haritasında gemi satın alan, satan, aktaran veya yok eden modları bul (otomatik gemi alımı, filo veya klan yönetimi, garnizon ve parti elden geçirmeleri). MCM'de gemi özelliklerini kapat ya da onları tek tek devre dışı bırak, aynı kaydı yükle ve zamanın çökmenin olduğu yerden geçmesini bekle."
+      - "Çökme hep abluka altındaki veya kuşatılmış bir şehrin yakınında oluyorsa, bir süre orada zamanı hızlandırma — çökme yalnızca bu gemiler canlandırılırken olur."
+      - "Gölgelendiricileri yeniden oluşturma veya sürücü değiştirme — bu bir grafik sorunu değil."
+      - "Crash Doctor neden durduramıyor: çökme, model zaten yokken, motorun kendi makine kodunda bir arka plan iş parçacığında olur."
+    fr:
+      - "Ne supprimez PAS NavalDLC — c'est le DLC officiel War Sails, il fait partie de votre jeu."
+      - "Cherchez dans votre liste les mods qui achètent, vendent, transfèrent ou détruisent des navires sur la carte de campagne (achat automatique de navires, gestion de flotte ou de clan, refontes des garnisons et des groupes). Désactivez leurs fonctions de navires dans MCM, ou désactivez-les un par un, chargez la même sauvegarde et laissez le temps passer au-delà du moment du plantage."
+      - "Si le plantage revient toujours près d'une ville sous blocus ou assiégée, évitez d'y accélérer le temps pendant un moment — le plantage ne se produit que pendant l'animation de ces navires."
+      - "Ne reconstruisez PAS les shaders et ne changez pas de pilotes — ce n'est pas un problème graphique."
+      - "Pourquoi Crash Doctor ne peut pas l'empêcher : le plantage se produit dans le code machine du moteur lui-même, sur un thread d'arrière-plan, alors que le modèle n'existe déjà plus."
+  match:
+    all:
+      - managed_exception: { frame_contains: "NavalMobilePartyVisual" }
+      - managed_exception: { type_contains: "AccessViolation" }
+    none:
+      - module_list: { id: "faster_ships", has: "true" }
+      - log_line: { contains: "faster_ships.xml" }
 
 # Save-load teardown crash: AccessViolationException (native protected-memory corruption) thrown from
 # SandBox.View.Map.MapScreen.OnFinalize while LOADING A SAVE from inside a running campaign.
@@ -11132,3 +11306,775 @@
       - managed_exception: { type_contains: "AccessViolation" }
       - managed_exception: { frame_contains: "FormationQuerySystem" }
       - managed_exception: { frame_contains: "ClosestSignificantlyLargeEnemyFormation" }
+
+# WORLD-MAP crash in a town market: ArgumentNullException "key" reading an item category.
+#   Dictionary.TryGetValue <- TownMarketData.GetCategoryData <- AddNumberInStore <- OnTownInventoryUpdated
+#   <- Town.OnInventoryUpdated <- ItemRoster.OnRosterUpdated <- AddNewElement <- AddToCounts
+#   <- (client f2c9f981: LordsGear SellEquipmentItem on the hourly tick; then RealisticPrisoner on OnHeroPrisonerTaken).
+# The item's ItemCategory is NULL. ItemObject.Deserialize ends with DetermineItemCategoryForItem and the
+# default selector never returns null (last line: DefaultItemCategories.Unassigned) - identical IL on
+# 1.2.10 .. 1.5.2 - so every item read from XML has a category; a null one is an empty registered shell
+# (an item id no file defines any more, kept by a lord's equipment or the save) or an item built in code.
+- id: campaign.item_without_category
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report (Crash Doctor managed capture, crash id f2c9f981, 2026-10-05, Bannerlord 1.4.8, ~180 mods incl. LordsGear 1.1.5 and a dozen armoury packs; the same report lists two stock troops with an empty battle equipment in the game data). ArgumentNullException 'key' Dictionary.TryGetValue <- TownMarketData.GetCategoryData <- AddNumberInStore <- OnTownInventoryUpdated <- Town.OnInventoryUpdated <- ItemRoster.OnRosterUpdated <- AddNewElement <- AddToCounts(EquipmentElement) <- AddToCounts(ItemObject) <- LordsGear.LordEquipmentBehavior.SellEquipmentItem <- BuyBestItemOfType <- OptimizeWeaponLoadout <- TryUpgradeEquipment <- OnHourlyTick <- Campaign.HourlyTick. Verified on the shipped TaleWorlds.Core / CampaignSystem of 1.2.10, 1.3.15, 1.4.5, 1.4.7, 1.4.8, 1.5.1, 1.5.2: OnTownInventoryUpdated passes item.GetItemCategory() (= item.ItemCategory) unchecked, GetCategoryData calls TryGetValue on it, ItemObject.Deserialize always calls DetermineItemCategoryForItem and DefaultItemCategorySelector falls back to Unassigned."
+  requires_sources: [managed_exception]
+  title:
+    en: "Crash in a town market - an item with no category (left by a removed or broken item mod)"
+    ru: "Вылет на городском рынке — предмет без категории (остался от удалённого или сломанного мода предметов)"
+    zh: "城镇市场崩溃——一件没有类别的物品（来自已移除或损坏的物品模组）"
+    zht: "城鎮市場當機——一件沒有類別的物品（來自已移除或損壞的物品模組）"
+    tr: "Şehir pazarında çökme - kategorisi olmayan bir eşya (kaldırılmış ya da bozuk bir eşya modundan kalma)"
+    fr: "Plantage dans un marché de ville - un objet sans catégorie (laissé par un mod d'objets retiré ou cassé)"
+  description:
+    en: |
+      ArgumentNullException ("key") in TownMarketData.GetCategoryData: an item was added to a town's
+      stock and the market looked up its category, which is null.
+      Every item the game reads from its files gets a category - the loader assigns one even when the
+      file names none. So an item without one is an EMPTY object: an item id that no file defines any
+      more, because the mod that added it was removed, updated or failed to load, while a lord's
+      equipment or the save still refers to it. A broken item/character file in a mod can do the same
+      to every entry after it.
+      The mod in the stack (here the one that sold a lord's gear to the town) only moved the item; it
+      did not make it. This is a mod/save-data problem, NOT a shader, driver or hardware problem.
+    ru: |
+      ArgumentNullException («key») в TownMarketData.GetCategoryData: предмет добавили в запасы города,
+      и рынок стал искать его категорию, а она null.
+      Каждый предмет, который игра читает из своих файлов, получает категорию — загрузчик выдаёт её даже
+      тогда, когда в файле её нет. Значит предмет без неё — ПУСТОЙ объект: id предмета, который больше не
+      описан ни в одном файле, потому что добавивший его мод удалили, обновили или он не загрузился, а
+      экипировка лорда или сейв всё ещё на него ссылаются. Сломанный файл предметов/персонажей в моде
+      делает то же со всеми записями после себя.
+      Мод в стеке (здесь тот, что продал снаряжение лорда в город) только переложил предмет, а не создал
+      его. Это проблема мода/данных сейва, а НЕ шейдеров, драйвера или железа.
+    zh: |
+      TownMarketData.GetCategoryData 中的 ArgumentNullException（"key"）：一件物品被加入城镇库存，市场去查找
+      它的类别，而该类别为 null。
+      游戏从自身文件读取的每件物品都会获得类别——即使文件未指定，加载器也会分配一个。因此没有类别的物品是
+      一个空对象：某个物品 id 已不再由任何文件定义，因为添加它的模组被移除、更新或未能加载，而领主的装备或
+      存档仍引用它。模组中损坏的物品/人物文件也会让其后的所有条目变成这样。
+      堆栈中的模组（此处是把领主装备卖给城镇的那个）只是搬动了物品，并非制造了它。这是模组／存档数据问题，
+      而不是着色器、驱动或硬件问题。
+    zht: |
+      TownMarketData.GetCategoryData 中的 ArgumentNullException（"key"）：一件物品被加入城鎮庫存，市場去查找
+      它的類別，而該類別為 null。
+      遊戲從自身檔案讀取的每件物品都會獲得類別——即使檔案未指定，載入器也會分配一個。因此沒有類別的物品是
+      一個空物件：某個物品 id 已不再由任何檔案定義，因為新增它的模組被移除、更新或未能載入，而領主的裝備或
+      存檔仍參照它。模組中損壞的物品/人物檔案也會讓其後的所有條目變成這樣。
+      堆疊中的模組（此處是把領主裝備賣給城鎮的那個）只是搬動了物品，並非製造了它。這是模組／存檔資料問題，
+      而不是著色器、驅動或硬體問題。
+    tr: |
+      TownMarketData.GetCategoryData içinde ArgumentNullException ("key"): bir eşya şehrin stoğuna
+      eklendi ve pazar kategorisini aradı, ama kategori null.
+      Oyunun kendi dosyalarından okuduğu her eşya bir kategori alır - dosya belirtmese bile yükleyici bir
+      tane atar. Dolayısıyla kategorisiz bir eşya BOŞ bir nesnedir: artık hiçbir dosyanın tanımlamadığı bir
+      eşya kimliği; onu ekleyen mod kaldırıldı, güncellendi ya da yüklenemedi, ama bir lordun teçhizatı
+      veya kayıt hâlâ ona başvuruyor. Bir moddaki bozuk eşya/karakter dosyası da kendisinden sonraki tüm
+      girişlere aynısını yapar.
+      Yığındaki mod (burada bir lordun teçhizatını şehre satan) eşyayı yalnızca taşıdı, onu yaratmadı. Bu
+      bir mod/kayıt verisi sorunudur; gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      ArgumentNullException (« key ») dans TownMarketData.GetCategoryData : un objet a été ajouté au stock d'une ville et le marché a cherché sa catégorie, qui est nulle.
+      Tout objet que le jeu lit dans ses fichiers reçoit une catégorie - le chargeur en attribue une même quand le fichier n'en indique aucune. Un objet sans catégorie est donc un objet VIDE : un identifiant qu'aucun fichier ne définit plus, parce que le mod qui l'ajoutait a été retiré, mis à jour ou n'a pas pu se charger, alors que l'équipement d'un seigneur ou la sauvegarde y fait encore référence. Un fichier d'objets/personnages cassé dans un mod fait de même pour toutes les entrées qui le suivent.
+      Le mod présent dans la pile (ici celui qui a vendu l'équipement d'un seigneur à la ville) n'a fait que déplacer l'objet, il ne l'a pas créé. Il s'agit d'un problème de mod/données de sauvegarde, PAS d'un problème de shader, de pilote ou de matériel.
+  fix:
+    en:
+      - "Crash Doctor guards this - keep «Item-without-category guard (empty item left by a removed or broken item mod)» ON on the Crash Fixes tab. Such items get the game's default category and the game continues."
+      - "Open the Prevented tab (or Ctrl+Alt+D): it lists the item ids. Search those ids among your item/armoury mods - the one that defines them is missing, outdated or failed to load."
+      - "Open the Mods tab: its XML and equipment scanners name a mod whose character or item file breaks the files loaded after it."
+      - "If you removed or updated an armoury mod mid-campaign, put that version back for this save."
+      - "Do NOT rebuild shaders or reinstall the game - this is mod data, none of that helps."
+    ru:
+      - "Crash Doctor это перехватывает — держи «Защиту от предмета без категории (пустой предмет удалённого или сломанного мода предметов)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей». Такие предметы получают стандартную категорию игры, и игра продолжается."
+      - "Открой вкладку «Предотвращено» (или Ctrl+Alt+D): там id предметов. Поищи эти id среди своих модов предметов/оружеек — тот, что их описывает, отсутствует, устарел или не загрузился."
+      - "Открой вкладку «Моды»: её сканеры XML и экипировки называют мод, чей файл персонажей или предметов ломает файлы, загружаемые после него."
+      - "Если ты удалил или обновил мод оружия посреди кампании — верни для этого сейва ту версию."
+      - "Не пересобирай шейдеры и не переустанавливай игру — это данные модов, не поможет."
+    zh:
+      - "Crash Doctor 会拦截它——请在「崩溃修复」页保持「无类别物品防护（已移除或损坏的物品模组留下的空物品）」为开。此类物品会获得游戏的默认类别，游戏得以继续。"
+      - "打开「已预防」页（或 Ctrl+Alt+D）：其中列出物品 id。在你的物品／军械模组中搜索这些 id——定义它们的那个模组缺失、过旧或未能加载。"
+      - "打开「模组」页：其 XML 与装备扫描器会指出哪个模组的人物或物品文件破坏了其后加载的文件。"
+      - "如果你在战役中途移除或更新了军械模组，请为这个存档换回那个版本。"
+      - "不要重建着色器或重装游戏——这是模组数据，都没用。"
+    zht:
+      - "Crash Doctor 會攔截它——請在「崩潰修復」頁保持「無類別物品防護（已移除或損壞的物品模組留下的空物品）」為開。此類物品會獲得遊戲的預設類別，遊戲得以繼續。"
+      - "開啟「已預防」頁（或 Ctrl+Alt+D）：其中列出物品 id。在你的物品／軍械模組中搜尋這些 id——定義它們的那個模組缺失、過舊或未能載入。"
+      - "開啟「模組」頁：其 XML 與裝備掃描器會指出哪個模組的人物或物品檔案破壞了其後載入的檔案。"
+      - "如果你在戰役中途移除或更新了軍械模組，請為這個存檔換回那個版本。"
+      - "不要重建著色器或重灌遊戲——這是模組資料，都沒用。"
+    tr:
+      - "Crash Doctor bunu korur - «Kategorisiz eşya koruması (kaldırılmış ya da bozuk bir eşya modundan kalan boş eşya)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut. Bu eşyalar oyunun varsayılan kategorisini alır ve oyun devam eder."
+      - "Önlenenler sekmesini (ya da Ctrl+Alt+D) aç: eşya kimliklerini listeler. Bu kimlikleri eşya/zırh modların arasında ara - onları tanımlayan mod eksik, eski ya da yüklenememiş."
+      - "Modlar sekmesini aç: XML ve teçhizat tarayıcıları, karakter ya da eşya dosyası kendisinden sonra yüklenen dosyaları bozan modu adlandırır."
+      - "Seferin ortasında bir zırh modunu kaldırdıysan ya da güncellediysen, bu kayıt için o sürümü geri koy."
+      - "Gölgelendiricileri yeniden oluşturma veya oyunu yeniden kurma - bu mod verisidir, hiçbiri yardımcı olmaz."
+    fr:
+      - "Crash Doctor protège contre cela - gardez « Anti-plantage : objet sans catégorie (objet vide laissé par un mod d'objets retiré ou cassé) » ACTIVÉ sur l'onglet Crash Fixes. Ces objets reçoivent la catégorie par défaut du jeu et la partie continue."
+      - "Ouvrez l'onglet Prevented (ou Ctrl+Alt+D) : il liste les identifiants d'objets. Cherchez ces identifiants parmi vos mods d'objets/d'armurerie - celui qui les définit est absent, obsolète ou n'a pas pu se charger."
+      - "Ouvrez l'onglet Mods : ses scanners XML et d'équipement nomment un mod dont le fichier de personnages ou d'objets casse les fichiers chargés après lui."
+      - "Si vous avez retiré ou mis à jour un mod d'armurerie en cours de campagne, remettez cette version pour cette sauvegarde."
+      - "NE reconstruisez PAS les shaders et ne réinstallez PAS le jeu - ce sont des données de mod, rien de tout cela n'aide."
+  match:
+    all:
+      - managed_exception: { frame_contains: "TownMarketData.GetCategoryData" }
+      - managed_exception: { type_contains: "ArgumentNull" }
+
+# WORLD-MAP crash: a mod teleports a DEAD hero into a settlement.
+#   NRE CharacterDevelopmentCampaignBehavior.OnHeroActivated <- CampaignEvents.OnHeroActivated
+#   <- Hero.ChangeState(Active) <- TeleportHeroAction.ApplyInternal(ImmediateTeleportToSettlement)
+#   <- (BUTR RCQYM7: LT_Education RelocateVendorsToOtherTowns on the weekly tick).
+# 1.4.5 .. 1.5.4: ApplyInternal revives any hero that is not Active (`if (!hero.IsActive) ChangeState(Active)`),
+# a dead one included; the listener then reads hero.HeroDeveloper, which Hero.OnDeath() set to null.
+- id: campaign.dead_hero_teleport
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client BUTR report RCQYM7 (2026-10-15, Bannerlord 1.4.8, Novus launcher, .NET Framework 4.8, 191 mods incl. LT_Education 1.11.4). NullReferenceException CharacterDevelopmentCampaignBehavior.OnHeroActivated <- MbEvent`2.InvokeList <- CampaignEvents.OnHeroActivated <- CampaignEventDispatcher.OnHeroActivated <- Hero.ChangeState <- TeleportHeroAction.ApplyInternal <- LT_Education.LT_EducationBehaviour.RelocateVendorsToOtherTowns <- WeeklyTickEvent <- CampaignEvents.WeeklyTick. Faulting instruction cmp [rcx],ecx after mov rcx,[rsi+138h] (hero._heroDeveloper). Verified on the shipped TaleWorlds.CampaignSystem of 1.2.10, 1.3.15, 1.4.8, 1.5.4: from 1.4.5 ApplyInternal(ImmediateTeleportToSettlement) calls ChangeState(Active) for any non-active hero, ChangeState sets the state before raising OnHeroActivated, ShouldDevelopCharacterStats then sees IsAlive, and Hero.OnDeath nulls _heroDeveloper; on 1.2.10/1.3.15 the branch checks IsTraveling and the listener does not exist."
+  requires_sources: [managed_exception]
+  title:
+    en: "Campaign-map crash - a mod moved a dead hero into a settlement"
+    ru: "Вылет на карте — мод переместил в поселение погибшего героя"
+    zh: "战役地图崩溃——某个模组把已死亡的英雄移到了定居点"
+    zht: "戰役地圖當機——某個模組把已死亡的英雄移到了定居點"
+    tr: "Sefer haritası çökmesi - bir mod ölü bir kahramanı bir yerleşime taşıdı"
+    fr: "Plantage sur la carte de campagne - un mod a déplacé un héros mort dans une colonie"
+  description:
+    en: |
+      NullReferenceException in CharacterDevelopmentCampaignBehavior.OnHeroActivated, reached from
+      TeleportHeroAction: a mod moved a hero who had already died into a settlement.
+      The game treats a dead hero as merely "not active" and brings it back to life during that move;
+      the character-development step then reads the hero's skill data, which the death already erased.
+      The mod in the stack keeps its own list of heroes (vendors, companions, retinue) and does not check
+      whether they are still alive, so the same dead hero is moved again on the next tick - the crash
+      returns every time. This is a bug in that mod, NOT a shader, driver or hardware problem.
+    ru: |
+      NullReferenceException в CharacterDevelopmentCampaignBehavior.OnHeroActivated, вызванный из
+      TeleportHeroAction: мод переместил в поселение героя, который уже погиб.
+      Игра считает мёртвого героя просто «неактивным» и при перемещении оживляет его; затем шаг развития
+      персонажа читает данные навыков героя, которые смерть уже стёрла.
+      Мод в стеке держит свой список героев (торговцы, спутники, свита) и не проверяет, живы ли они, поэтому
+      того же мёртвого героя он переместит и на следующем тике — вылет повторяется каждый раз. Это ошибка
+      этого мода, а НЕ шейдеров, драйвера или железа.
+    zh: |
+      CharacterDevelopmentCampaignBehavior.OnHeroActivated 中的 NullReferenceException，由 TeleportHeroAction
+      触发：某个模组把一名已经死亡的英雄移到了定居点。
+      游戏把死亡英雄当作仅仅“未激活”，在移动时让其复活；随后角色成长步骤读取该英雄的技能数据，而这些数据在
+      死亡时已被清除。
+      堆栈中的模组维护自己的英雄列表（商人、同伴、随从），却不检查他们是否存活，因此下一次结算时会再次移动
+      同一名死亡英雄——崩溃每次都会重现。这是该模组的错误，而不是着色器、驱动或硬件问题。
+    zht: |
+      CharacterDevelopmentCampaignBehavior.OnHeroActivated 中的 NullReferenceException，由 TeleportHeroAction
+      觸發：某個模組把一名已經死亡的英雄移到了定居點。
+      遊戲把死亡英雄當作僅僅「未啟用」，在移動時讓其復活；隨後角色成長步驟讀取該英雄的技能資料，而這些資料在
+      死亡時已被清除。
+      堆疊中的模組維護自己的英雄列表（商人、同伴、隨從），卻不檢查他們是否存活，因此下一次結算時會再次移動
+      同一名死亡英雄——當機每次都會重現。這是該模組的錯誤，而不是著色器、驅動或硬體問題。
+    tr: |
+      CharacterDevelopmentCampaignBehavior.OnHeroActivated içinde NullReferenceException, TeleportHeroAction
+      üzerinden: bir mod zaten ölmüş bir kahramanı bir yerleşime taşıdı.
+      Oyun ölü kahramanı yalnızca "etkin değil" sayar ve taşıma sırasında onu yeniden canlandırır; ardından
+      karakter gelişimi adımı kahramanın ölümle silinmiş beceri verilerini okur.
+      Yığındaki mod kendi kahraman listesini (satıcılar, yoldaşlar, maiyet) tutar ve hâlâ yaşayıp yaşamadıklarını
+      kontrol etmez; bu yüzden aynı ölü kahramanı bir sonraki tick'te yine taşır - çökme her seferinde geri
+      gelir. Bu o modun hatasıdır; gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      NullReferenceException dans CharacterDevelopmentCampaignBehavior.OnHeroActivated, atteinte depuis TeleportHeroAction : un mod a déplacé dans une colonie un héros déjà mort.
+      Le jeu traite un héros mort comme simplement « inactif » et le ramène à la vie pendant ce déplacement ; l'étape de développement du personnage lit ensuite les données de compétences du héros, que la mort a déjà effacées.
+      Le mod présent dans la pile tient sa propre liste de héros (marchands, compagnons, suite) sans vérifier qu'ils sont encore en vie, et déplace donc le même héros mort au tick suivant - le plantage revient à chaque fois. C'est un bogue de ce mod, PAS un problème de shader, de pilote ou de matériel.
+  fix:
+    en:
+      - "Crash Doctor guards this - keep «Dead-hero teleport crash guard» ON on the Crash Fixes tab. The move is skipped, the hero stays dead and the game continues."
+      - "The mod in the stack (for example LT_Education - RelocateVendorsToOtherTowns) is the one that sends the dead hero; report it to its author: it must skip heroes that are no longer alive."
+      - "Without the guard, an earlier save where that hero is still alive avoids the crash until the hero dies again."
+      - "Do NOT rebuild shaders or reinstall the game - this is a mod bug, none of that helps."
+    ru:
+      - "Crash Doctor это перехватывает — держи «Защиту от вылета при перемещении погибшего героя» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей». Перемещение пропускается, герой остаётся мёртвым, игра продолжается."
+      - "Мод в стеке (например, LT_Education — RelocateVendorsToOtherTowns) и отправляет мёртвого героя; сообщи его автору: он должен пропускать героев, которые уже не живы."
+      - "Без защиты вылета избегает более ранний сейв, где этот герой ещё жив, — пока герой снова не погибнет."
+      - "Не пересобирай шейдеры и не переустанавливай игру — это ошибка мода, не поможет."
+    zh:
+      - "Crash Doctor 会拦截它——请在「崩溃修复」页保持「已死亡英雄传送崩溃防护」为开。此次移动会被跳过，英雄保持死亡，游戏继续。"
+      - "堆栈中的模组（例如 LT_Education - RelocateVendorsToOtherTowns）就是移动死亡英雄的那个；请向其作者报告：它必须跳过已不再存活的英雄。"
+      - "没有该防护时，读取该英雄仍存活的较早存档可避免崩溃，直到该英雄再次死亡。"
+      - "不要重建着色器或重装游戏——这是模组错误，都没用。"
+    zht:
+      - "Crash Doctor 會攔截它——請在「崩潰修復」頁保持「已死亡英雄傳送崩潰防護」為開。此次移動會被略過，英雄保持死亡，遊戲繼續。"
+      - "堆疊中的模組（例如 LT_Education - RelocateVendorsToOtherTowns）就是移動死亡英雄的那個；請向其作者回報：它必須略過已不再存活的英雄。"
+      - "沒有該防護時，讀取該英雄仍存活的較早存檔可避免當機，直到該英雄再次死亡。"
+      - "不要重建著色器或重灌遊戲——這是模組錯誤，都沒用。"
+    tr:
+      - "Crash Doctor bunu korur - «Ölü kahraman ışınlama çökme koruması» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut. Taşıma atlanır, kahraman ölü kalır ve oyun devam eder."
+      - "Yığındaki mod (örneğin LT_Education - RelocateVendorsToOtherTowns) ölü kahramanı gönderen moddur; yazarına bildir: artık yaşamayan kahramanları atlamalıdır."
+      - "Koruma olmadan, o kahramanın hâlâ yaşadığı daha eski bir kayıt, kahraman yeniden ölene kadar çökmeyi önler."
+      - "Gölgelendiricileri yeniden oluşturma veya oyunu yeniden kurma - bu bir mod hatasıdır, hiçbiri yardımcı olmaz."
+    fr:
+      - "Crash Doctor protège contre cela - gardez « Anti-plantage : téléportation d'un héros mort » ACTIVÉ sur l'onglet Crash Fixes. Le déplacement est sauté, le héros reste mort et la partie continue."
+      - "Le mod présent dans la pile (par exemple LT_Education - RelocateVendorsToOtherTowns) est celui qui envoie le héros mort ; signalez-le à son auteur : il doit ignorer les héros qui ne sont plus en vie."
+      - "Sans la protection, une sauvegarde plus ancienne où ce héros est encore en vie évite le plantage jusqu'à ce que le héros meure de nouveau."
+      - "NE reconstruisez PAS les shaders et ne réinstallez PAS le jeu - c'est un bogue de mod, rien de tout cela n'aide."
+  match:
+    all:
+      - managed_exception: { frame_contains: "CharacterDevelopmentCampaignBehavior.OnHeroActivated" }
+      - managed_exception: { frame_contains: "TeleportHeroAction" }
+      - managed_exception: { type_contains: "NullReference" }
+
+# A save-borne EMPTY COPY of a stock troop spawned in a mission: a previous campaign's troop a mod kept
+# across campaigns in one process; once saved it loads back unregistered, never filled from XML, with
+# DefaultCharacterSkills == null — BasicCharacterObject.GetSkillValue derefs it unchecked. Spawn paths
+# seen: TryReinforcementSpawn (2026-10-01) and NavalDLC ship deployment (2026-10-28). The game frames are
+# on top; no mod frame is the culprit. Repaired after load by SaveTroopCopyRepairPatch.
+- id: mission.spawn_empty_troop_copy
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client RickLauncher report 2026-10-28 (Bannerlord 1.4.5, 52 modules incl. NavalDLC, SOTOR, Diplomacy, TrueCaravanMasters; crash signature c26486ca nine times between 2026-09-30 and 2026-10-28). NullReferenceException CharacterObject.GetSkillValue <- BasicCharacterObject.GetStepSize <- Mission.SpawnAgent <- Mission.SpawnTroop <- NavalDLC NavalShipAgents.SpawnAgentAux <- NavalShipAgents.SpawnNextBatch <- NavalTeamSideSpawnContext.AllocateAndDeployInitialTroops <- NavalDeploymentMissionController.OnSetupTeamsOfSide <- DeploymentMissionController.SetupTeams; the same client on 2026-10-01 via MissionBattleSideSpawnContext.TryReinforcementSpawn. Two of his autosaves parsed offline (TaleWorlds.SaveSystem 1.4.5 layout): 54 CharacterObjects with IsRegistered=false, copies of 28 stock troop ids, only StringId/Id/IsRegistered/_heroObject/_originCharacter saved, held in TroopRoster.data of caravans, lords' parties and garrisons and one battle FlattenedTroopRoster. BasicCharacterObject.GetSkillValue is `DefaultCharacterSkills.Skills.GetPropertyValue(skill)` with no null check on every branch 1.2.10 .. 1.5.4."
+  requires_sources: [managed_exception]
+  title:
+    en: "Battle crash - the save carries empty copies of troops (no skills) - repaired by Crash Doctor on load"
+    ru: "Вылет в бою — в сейве пустые копии бойцов (без навыков) — Crash Doctor чинит их при загрузке"
+    zh: "战斗崩溃——存档带有空白部队副本（没有技能）——Crash Doctor 在读档时修复"
+    zht: "戰鬥當機——存檔帶有空白部隊副本（沒有技能）——Crash Doctor 在讀檔時修復"
+    tr: "Savaş çökmesi - kayıt boş asker kopyaları taşıyor (yeteneksiz) - Crash Doctor yüklemede onarır"
+    fr: "Plantage en bataille - la sauvegarde contient des copies vides de troupes (sans compétences) - réparées par Crash Doctor au chargement"
+  description:
+    en: |
+      NullReferenceException in CharacterObject.GetSkillValue while a troop was being spawned in a battle
+      (Mission.SpawnAgent -> GetStepSize) - as a reinforcement, or when troops board ships in a naval battle.
+      The troop has no skill data at all. That happens to a troop from a PREVIOUS campaign: some mod keeps it
+      when you start or load another campaign without restarting the game, puts it into parties (usually
+      caravans), and once the game is saved that old object loads back empty. The game's own troop with the
+      same id is fine - only the copy in the save is broken, so the crash follows that save, not a mod file.
+      This is NOT a shader, driver or hardware problem.
+    ru: |
+      NullReferenceException в CharacterObject.GetSkillValue, когда в бой выводился боец
+      (Mission.SpawnAgent -> GetStepSize) — подкреплением или при посадке войск на корабли в морском бою.
+      У бойца вообще нет данных навыков. Так бывает с бойцом из ПРОШЛОЙ кампании: какой-то мод держит его,
+      когда начинаешь или загружаешь другую кампанию без перезапуска игры, кладёт в отряды (обычно в караваны),
+      и после сохранения этот старый объект загружается пустым. Собственный боец игры с тем же id в порядке —
+      сломана только копия в сейве, поэтому вылет ходит за этим сейвом, а не за файлом мода.
+      Это НЕ проблема шейдеров, драйвера или железа.
+    zh: |
+      部队在战斗中生成时（Mission.SpawnAgent -> GetStepSize）——作为援军，或在海战中登船时——
+      CharacterObject.GetSkillValue 抛出 NullReferenceException。该部队完全没有技能数据。
+      这发生在来自“上一场”战役的部队身上：当你不重启游戏就开始或读取另一场战役时，某个模组保留了它，
+      把它放进队伍（通常是商队），存档后这个旧对象读回时是空的。游戏自身同一 id 的部队是好的——
+      只有存档中的副本损坏，所以崩溃跟着这个存档，而不是某个模组文件。这不是着色器、驱动或硬件问题。
+    zht: |
+      部隊在戰鬥中生成時（Mission.SpawnAgent -> GetStepSize）——作為援軍，或在海戰中登船時——
+      CharacterObject.GetSkillValue 擲出 NullReferenceException。該部隊完全沒有技能資料。
+      這發生在來自「上一場」戰役的部隊身上：當你不重新啟動遊戲就開始或讀取另一場戰役時，某個模組保留了它，
+      把它放進隊伍（通常是商隊），存檔後這個舊物件讀回時是空的。遊戲自身同一 id 的部隊是好的——
+      只有存檔中的副本損壞，所以當機跟著這個存檔，而不是某個模組檔案。這不是著色器、驅動或硬體問題。
+    tr: |
+      Bir asker savaşta doğarken (Mission.SpawnAgent -> GetStepSize) - takviye olarak ya da bir deniz
+      savaşında askerler gemilere binerken - CharacterObject.GetSkillValue içinde NullReferenceException.
+      Askerin hiç yetenek verisi yok. Bu, ÖNCEKİ bir seferden kalan bir askerin başına gelir: oyunu yeniden
+      başlatmadan başka bir sefer başlattığında ya da yüklediğinde bir mod onu tutar, birliklere (genellikle
+      kervanlara) koyar ve oyun kaydedildikten sonra bu eski nesne boş yüklenir. Oyunun aynı kimlikli kendi
+      askeri sağlamdır - yalnızca kayıttaki kopya bozuktur, bu yüzden çökme bir mod dosyasını değil o kaydı
+      izler. Bu bir gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      NullReferenceException dans CharacterObject.GetSkillValue pendant l'apparition d'une troupe en bataille (Mission.SpawnAgent -> GetStepSize) - en renfort, ou quand les troupes embarquent sur les navires d'une bataille navale.
+      La troupe n'a aucune donnée de compétences. Cela arrive à une troupe d'une campagne PRÉCÉDENTE : un mod la garde quand vous commencez ou chargez une autre campagne sans redémarrer le jeu, la place dans des groupes (souvent des caravanes), et une fois la partie sauvegardée cet ancien objet se recharge vide.
+      La troupe du jeu au même identifiant est intacte - seule la copie dans la sauvegarde est cassée, le plantage suit donc cette sauvegarde, pas un fichier de mod. Ce n'est PAS un problème de shader, de pilote ou de matériel.
+  fix:
+    en:
+      - "Update Crash Doctor and keep «Empty troop copies in a save» ON on the Crash Fixes tab, then load the save: the copies are replaced with the real troops right after loading (the log says how many). SAVE once - that save is clean."
+      - "Restart the game before loading a different save or starting a new campaign - that is what stops new copies appearing."
+      - "If it still crashes in the same place, send crashdoctor.log from the Crash Doctor folder and the save itself: lines [CD TroopCensus] and [CD ForeignTroop] name the troops and the code that put them there."
+      - "Do NOT rebuild shaders or change drivers - this is save data, that won't help."
+    ru:
+      - "Обнови Crash Doctor и держи «Пустые копии бойцов в сейве» ВКЛ на вкладке «Фиксы крашей», затем загрузи сейв: копии заменяются настоящими бойцами сразу после загрузки (в логе написано, сколько). Сохранись один раз — этот сейв чистый."
+      - "Перезапускай игру перед загрузкой другого сейва или началом новой кампании — именно это не даёт появиться новым копиям."
+      - "Если всё равно падает в том же месте — пришли crashdoctor.log из папки Crash Doctor и сам сейв: строки [CD TroopCensus] и [CD ForeignTroop] называют бойцов и код, который их туда положил."
+      - "НЕ пересобирай шейдеры и не меняй драйвер — это данные сейва, не поможет."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「存档中的空白部队副本」为开，然后读取存档：读取后副本会立即被替换为真正的部队（日志会写明数量）。存一次档——这份存档就是干净的。"
+      - "读取另一个存档或开始新战役前请重启游戏——这样才能阻止新的副本出现。"
+      - "如果仍在同一处崩溃，请发送 Crash Doctor 文件夹中的 crashdoctor.log 以及存档本身：[CD TroopCensus] 和 [CD ForeignTroop] 行会写出这些部队以及把它们放进去的代码。"
+      - "不要重建着色器或更换驱动——这是存档数据，没用。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「存檔中的空白部隊副本」為開，然後讀取存檔：讀取後副本會立即被替換為真正的部隊（記錄檔會寫明數量）。存一次檔——這份存檔就是乾淨的。"
+      - "讀取另一個存檔或開始新戰役前請重新啟動遊戲——這樣才能阻止新的副本出現。"
+      - "如果仍在同一處當機，請傳送 Crash Doctor 資料夾中的 crashdoctor.log 以及存檔本身：[CD TroopCensus] 和 [CD ForeignTroop] 行會寫出這些部隊以及把它們放進去的程式碼。"
+      - "不要重建著色器或更換驅動——這是存檔資料，沒用。"
+    tr:
+      - "Crash Doctor'u güncelle ve Çökme Düzeltmeleri sekmesinde «Kayıttaki boş asker kopyaları» düzeltmesini AÇIK tut, sonra kaydı yükle: kopyalar yüklemeden hemen sonra gerçek askerlerle değiştirilir (günlük kaç tane olduğunu yazar). Bir kez kaydet - o kayıt temizdir."
+      - "Başka bir kaydı yüklemeden ya da yeni bir sefer başlatmadan önce oyunu yeniden başlat - yeni kopyaların çıkmasını önleyen budur."
+      - "Hâlâ aynı yerde çöküyorsa Crash Doctor klasöründeki crashdoctor.log dosyasını ve kaydın kendisini gönder: [CD TroopCensus] ve [CD ForeignTroop] satırları askerleri ve onları oraya koyan kodu adlandırır."
+      - "Gölgelendiricileri yeniden oluşturma ya da sürücüyü değiştirme - bu kayıt verisidir, işe yaramaz."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Copies vides de troupes dans une sauvegarde » ACTIVÉ sur l'onglet Crash Fixes, puis chargez la sauvegarde : les copies sont remplacées par les vraies troupes juste après le chargement (le journal indique combien). Sauvegardez une fois - cette sauvegarde est propre."
+      - "Redémarrez le jeu avant de charger une autre sauvegarde ou de commencer une nouvelle campagne - c'est ce qui empêche de nouvelles copies d'apparaître."
+      - "Si le plantage revient au même endroit, envoyez crashdoctor.log du dossier Crash Doctor et la sauvegarde elle-même : les lignes [CD TroopCensus] et [CD ForeignTroop] nomment les troupes et le code qui les a placées là."
+      - "NE reconstruisez PAS les shaders et ne changez pas de pilote - ce sont des données de sauvegarde, cela n'aidera pas."
+  match:
+    all:
+      - managed_exception: { frame_contains: "GetSkillValue" }
+      - managed_exception: { frame_contains: "BasicCharacterObject.GetStepSize" }
+      - managed_exception: { frame_contains: "Mission.SpawnAgent" }
+      - managed_exception: { type_contains: "NullReference" }
+
+# A hero's BANNER slot (BattleEquipment[ExtraWeaponSlot], the old fifth weapon slot) holds a weapon.
+#   BannerCampaignBehavior.DailyTickHero ← MbEvent`1.InvokeList ← CampaignEvents.DailyTickHero
+#   ← CampaignPeriodicEventManager.PeriodicDailyTick ← Campaign.Tick ← MapState.OnMapModeTick
+# With a 10% chance per day per non-player-clan hero the method does
+# ((BannerComponent)bannerItem.Item.ItemComponent).BannerLevel with no type check (same on 1.2.10 … 1.5.6).
+# BannerSlotNonBannerSafetyPatch skips the check for such a hero and logs who carries what.
+- id: campaign.banner_slot_holds_weapon_invalidcast
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Three clients on Bannerlord 1.4.8 (BUTR WEDQJ8 2026-09-18; report(2) 2026-09-24/25, fresh campaign; report.txt crash id a2b267f4 seen 22x 2026-10-09..12 with ~130 mods and NEITHER BannerlordPlus nor BadassWanderers). InvalidCastException 'Unable to cast object of type TaleWorlds.Core.WeaponComponent to type TaleWorlds.Core.BannerComponent' at TaleWorlds.CampaignSystem.CampaignBehaviors.BannerCampaignBehavior.DailyTickHero <- MbEvent`1.InvokeList <- CampaignEvents.DailyTickHero <- CampaignEventDispatcher.DailyTickHero <- CampaignPeriodicEventManager.PeriodicDailyTick <- Campaign.Tick. Enhanced stack IL_004B, right after MBRandom.RandomFloat at IL_003F: the cast that follows the 10% roll. Body read off the shipped TaleWorlds.CampaignSystem.dll of 1.2.10, 1.3.15, 1.4.8 and 1.5.6: Hero.BannerItem is BattleEquipment[ExtraWeaponSlot] and the cast has no type check on any branch."
+  requires_sources: [managed_exception]
+  title:
+    en: "World-map crash: a hero has a weapon in the banner slot — guarded by Crash Doctor"
+    ru: "Вылет на карте мира: у героя в слоте знамени лежит оружие — перехвачено Crash Doctor"
+    zh: "大地图崩溃：某位英雄的旗帜栏里放着武器——已被 Crash Doctor 拦截"
+    zht: "大地圖當機：某位英雄的旗幟欄裡放著武器——已被 Crash Doctor 攔截"
+    tr: "Dünya haritası çökmesi: bir kahramanın sancak yuvasında silah var — Crash Doctor koruyor"
+    fr: "Plantage sur la carte du monde : un héros a une arme dans l'emplacement de bannière — intercepté par Crash Doctor"
+  description:
+    en: |
+      InvalidCastException (WeaponComponent -> BannerComponent) in BannerCampaignBehavior.DailyTickHero on the
+      daily campaign tick. A hero's fifth equipment slot is the banner slot. Once a day the game checks the
+      banner of every hero outside your clan and, with a 10% chance, reads it as a banner without checking what
+      it is. Some hero has a WEAPON there: a mod that equips heroes put it in that slot (older mods treat it as a
+      fifth weapon slot). The weapon is stored in the save, so the crash follows the save — disabling mods does
+      not stop it. This is NOT a shader, driver or hardware problem.
+    ru: |
+      InvalidCastException (WeaponComponent -> BannerComponent) в BannerCampaignBehavior.DailyTickHero на
+      ежедневном тике кампании. Пятый слот снаряжения героя — слот знамени. Раз в день игра проверяет знамя у
+      всех героев не из твоего клана и с шансом 10% читает предмет в этом слоте как знамя, не проверяя, что это.
+      У какого-то героя там лежит ОРУЖИЕ: его положил мод, который одевает героев (старые моды считают этот слот
+      пятым слотом оружия). Оружие сохранено в сейве, поэтому вылет ходит за сейвом — отключение модов его не
+      убирает. Это НЕ проблема шейдеров, драйвера или железа.
+    zh: |
+      每日战役结算时在 BannerCampaignBehavior.DailyTickHero 中出现 InvalidCastException（WeaponComponent ->
+      BannerComponent）。英雄的第五个装备栏是旗帜栏。游戏每天检查你家族之外所有英雄的旗帜，并以 10% 的几率
+      不检查类型就把该栏里的物品当作旗帜读取。某位英雄那里放着武器：是某个给英雄配装的模组放进去的（旧模组把
+      这一栏当作第五个武器栏）。武器保存在存档里，所以崩溃跟着存档走——禁用模组也无法消除。这不是着色器、
+      驱动或硬件问题。
+    zht: |
+      每日戰役結算時在 BannerCampaignBehavior.DailyTickHero 中出現 InvalidCastException（WeaponComponent ->
+      BannerComponent）。英雄的第五個裝備欄是旗幟欄。遊戲每天檢查你家族之外所有英雄的旗幟，並以 10% 的機率
+      不檢查類型就把該欄裡的物品當作旗幟讀取。某位英雄那裡放著武器：是某個給英雄配裝的模組放進去的（舊模組把
+      這一欄當作第五個武器欄）。武器保存在存檔裡，所以當機跟著存檔走——停用模組也無法消除。這不是著色器、
+      驅動或硬體問題。
+    tr: |
+      Günlük sefer tikinde BannerCampaignBehavior.DailyTickHero içinde InvalidCastException (WeaponComponent ->
+      BannerComponent). Bir kahramanın beşinci teçhizat yuvası sancak yuvasıdır. Oyun her gün klanın dışındaki
+      tüm kahramanların sancağını denetler ve %10 olasılıkla o yuvadaki eşyayı ne olduğuna bakmadan sancak olarak
+      okur. Bir kahramanın orada SİLAHI var: kahramanları donatan bir mod onu oraya koydu (eski modlar bu yuvayı
+      beşinci silah yuvası sayar). Silah kayıtta saklanır, bu yüzden çökme kaydı izler — modları kapatmak onu
+      durdurmaz. Bu bir gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      InvalidCastException (WeaponComponent -> BannerComponent) dans BannerCampaignBehavior.DailyTickHero au tick
+      quotidien de la campagne. Le cinquième emplacement d'équipement d'un héros est l'emplacement de bannière.
+      Une fois par jour, le jeu vérifie la bannière de chaque héros hors de votre clan et, avec 10 % de chances,
+      lit l'objet de cet emplacement comme une bannière sans vérifier ce que c'est. Un héros y porte une ARME : un
+      mod qui équipe les héros l'y a mise (les anciens mods traitent cet emplacement comme un cinquième
+      emplacement d'arme). L'arme est enregistrée dans la sauvegarde, donc le plantage suit la sauvegarde —
+      désactiver des mods ne l'arrête pas. Ce n'est PAS un problème de shaders, de pilote ou de matériel.
+  fix:
+    en:
+      - "Update Crash Doctor and keep the «Banner-slot guard (a weapon in a hero's banner slot)» fix ON (Crash Fixes tab): it skips the daily banner check for such a hero, leaves the item where it is, and the game keeps running."
+      - "After the update, open crashdoctor.log ([CD BannerSlot] lines) or the Prevented tab: the entry names the hero, the clan and the item. A mod that equips heroes (lords, companions, wanderers) put that weapon there."
+      - "Do NOT rebuild shaders or change drivers — this is hero equipment in the save, none of that helps."
+    ru:
+      - "Обнови Crash Doctor и держи фикс «Защита слота знамени (оружие в слоте знамени героя)» ВКЛ (вкладка «Фиксы крашей»): он пропускает ежедневную проверку знамени для такого героя, не трогает предмет, и игра продолжает работать."
+      - "После обновления открой crashdoctor.log (строки [CD BannerSlot]) или вкладку «Предотвращено»: в записи указаны герой, клан и предмет. Это оружие туда положил мод, который одевает героев (лордов, спутников, странников)."
+      - "НЕ пересобирай шейдеры и не меняй драйвер — это снаряжение героя в сейве, ничего из этого не поможет."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「旗帜栏防护（英雄旗帜栏中的武器）」为开：它会为这类英雄跳过每日旗帜检查，不动该物品，游戏继续运行。"
+      - "更新后打开 crashdoctor.log（[CD BannerSlot] 行）或「已避免」页：记录中写有英雄、家族和物品。是某个给英雄（领主、同伴、流浪者）配装的模组把这件武器放进去的。"
+      - "不要重建着色器或更换驱动——这是存档中的英雄装备，这些都没用。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「旗幟欄防護（英雄旗幟欄中的武器）」為開：它會為這類英雄跳過每日旗幟檢查，不動該物品，遊戲繼續執行。"
+      - "更新後開啟 crashdoctor.log（[CD BannerSlot] 行）或「已避免」頁：記錄中寫有英雄、家族和物品。是某個給英雄（領主、同伴、流浪者）配裝的模組把這件武器放進去的。"
+      - "不要重建著色器或更換驅動——這是存檔中的英雄裝備，這些都沒用。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Sancak yuvası koruması (kahramanın sancak yuvasında silah)» düzeltmesini AÇIK tut (Çökme Düzeltmeleri sekmesi): böyle bir kahraman için günlük sancak denetimini atlar, eşyaya dokunmaz ve oyun devam eder."
+      - "Güncellemeden sonra crashdoctor.log'u ([CD BannerSlot] satırları) ya da Önlenen sekmesini aç: kayıt kahramanı, klanı ve eşyayı verir. O silahı oraya kahramanları (lordlar, yoldaşlar, gezginler) donatan bir mod koydu."
+      - "Gölgelendiricileri yeniden oluşturma veya sürücü değiştirme — bu kayıttaki kahraman teçhizatı, hiçbiri yardımcı olmaz."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez le correctif « Protection de l'emplacement de bannière (arme dans l'emplacement de bannière d'un héros) » ACTIVÉ (onglet Crash Fixes) : il saute la vérification quotidienne de bannière pour ce héros, laisse l'objet en place, et le jeu continue."
+      - "Après la mise à jour, ouvrez crashdoctor.log (lignes [CD BannerSlot]) ou l'onglet Évités : l'entrée indique le héros, le clan et l'objet. Un mod qui équipe les héros (seigneurs, compagnons, vagabonds) y a mis cette arme."
+      - "Ne reconstruisez PAS les shaders ni ne changez les pilotes — il s'agit de l'équipement d'un héros dans la sauvegarde, rien de tout cela n'aidera."
+  match:
+    all:
+      - managed_exception: { frame_contains: "BannerCampaignBehavior.DailyTickHero" }
+      - managed_exception: { type_contains: "InvalidCast" }
+
+# Clan screen, income list: ClanFinanceWorkshopItemVM.RefreshValues sets WorkshopTypeId = WorkshopType.StringId;
+# ClanIncomeTuple.xml binds it to ClanWorkshopTypeVisualBrushWidget.WorkshopType, whose setter calls
+# SetState(value); BrushWidget.SetState(null) -> SoundProperties.GetStateAudioProperty(null) -> ContainsKey(null)
+# -> ArgumentNullException "key". Same code on 1.2.10 ... 1.5.6. Guarded by WorkshopTypeNullIdSafetyPatch.
+- id: interface.clan_workshop_type_without_id
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client bundle 2026-10-14 (Crash Doctor 2.2.0.4, Bannerlord 1.4.8 + NavalDLC, 54 mods): 11 crashes in two days, each on opening the clan screen. ArgumentNullException 'Value cannot be null. Parameter name: key' thrown at TaleWorlds.GauntletUI.BaseTypes.BrushWidget.SetState from the UIExtenderEx-generated ClanIncomeTuple.RefreshDataSource. The only SetState in ClanIncomeTuple.xml is ClanWorkshopTypeVisualBrushWidget WorkshopType=\"@WorkshopTypeId\"; ClanFinanceWorkshopItemVM.RefreshValues sets WorkshopTypeId = Workshop.WorkshopType.StringId (read off the shipped DLLs of 1.2.10 ... 1.5.6). The save held only the 12 vanilla workshop types, all with ids; the client loads a second spworkshops.xml from Hairstyles_dlx."
+  requires_sources: [managed_exception]
+  title:
+    en: "Clan screen crash: a workshop type without an id — guarded by Crash Doctor"
+    ru: "Вылет на экране клана: тип мастерской без идентификатора — перехвачено Crash Doctor"
+    zh: "家族界面崩溃：没有 ID 的作坊类型——已由 Crash Doctor 拦截"
+    zht: "家族介面當機：沒有 ID 的作坊類型——已由 Crash Doctor 攔截"
+    tr: "Klan ekranı çökmesi: kimliği olmayan bir atölye türü — Crash Doctor tarafından yakalandı"
+    fr: "Plantage de l'écran du clan : un type d'atelier sans identifiant — intercepté par Crash Doctor"
+  description:
+    en: |
+      The game crashed while opening the clan screen. Its income list draws an icon for each of your
+      workshops, chosen by the id of the workshop's type. One of your workshops has a type with no id,
+      so the game hands the icon an empty name and the interface crashes - every time the clan screen
+      opens. Vanilla workshop types always have ids; a type without one comes from a mod that adds or
+      replaces workshop types (its own spworkshops.xml or code). Your save itself is fine.
+    ru: |
+      Игра упала при открытии экрана клана. Список доходов рисует значок для каждой твоей мастерской,
+      выбирая его по идентификатору типа мастерской. У одной из твоих мастерских тип без идентификатора,
+      поэтому игра передаёт значку пустое имя, и интерфейс падает — при каждом открытии экрана клана.
+      У ванильных типов мастерских идентификатор есть всегда; тип без него появляется из мода, который
+      добавляет или подменяет типы мастерских (свой spworkshops.xml или код). Сам сейв в порядке.
+    zh: |
+      游戏在打开家族界面时崩溃。收入列表会为你的每个作坊绘制一个图标，依据作坊类型的 ID 来选择。
+      你的某个作坊的类型没有 ID，因此游戏把空名称交给图标，界面随之崩溃——每次打开家族界面都会如此。
+      原版作坊类型总是有 ID；没有 ID 的类型来自某个添加或替换作坊类型的模组（它自己的 spworkshops.xml
+      或代码）。你的存档本身没有问题。
+    zht: |
+      遊戲在打開家族介面時當機。收入列表會為你的每個作坊繪製一個圖示，依據作坊類型的 ID 來選擇。
+      你的某個作坊的類型沒有 ID，因此遊戲把空名稱交給圖示，介面隨之當機——每次打開家族介面都會如此。
+      原版作坊類型總是有 ID；沒有 ID 的類型來自某個新增或替換作坊類型的模組（它自己的 spworkshops.xml
+      或程式碼）。你的存檔本身沒有問題。
+    tr: |
+      Oyun klan ekranını açarken çöktü. Gelir listesi atölyelerinin her biri için, atölye türünün
+      kimliğine göre seçilen bir simge çizer. Atölyelerinden birinin türünün kimliği yok; bu yüzden oyun
+      simgeye boş bir ad verir ve arayüz çöker - klan ekranı her açıldığında. Oyunun kendi atölye
+      türlerinin her zaman kimliği vardır; kimliksiz bir tür, atölye türleri ekleyen ya da değiştiren
+      bir moddan gelir (kendi spworkshops.xml dosyası ya da kodu). Kaydın kendisi sağlam.
+    fr: |
+      Le jeu a planté à l'ouverture de l'écran du clan. La liste des revenus dessine une icône pour
+      chacun de vos ateliers, choisie d'après l'identifiant du type de l'atelier. L'un de vos ateliers a
+      un type sans identifiant : le jeu transmet donc un nom vide à l'icône et l'interface plante - à
+      chaque ouverture de l'écran du clan. Les types d'atelier du jeu ont toujours un identifiant ; un
+      type sans identifiant vient d'un mod qui ajoute ou remplace des types d'atelier (son propre
+      spworkshops.xml ou son code). Votre sauvegarde elle-même est saine.
+  fix:
+    en:
+      - "Update Crash Doctor and keep the fix \"Clan-screen workshop icon guard (a workshop type without an id)\" ON (Crash Fixes tab): the clan screen then opens, that workshop just has no type icon."
+      - "After updating, open the clan screen once and look in crashdoctor.log for [CD WorkshopTypeId] lines: they name the workshop, its town and the type. Then check your mods for one that ships its own spworkshops.xml (ModuleData folder) or adds workshop types, and test without it."
+      - "Do NOT remove several mods at once from a running campaign to test this - mods that store data in the save will stop it from loading."
+    ru:
+      - "Обнови Crash Doctor и держи включённым фикс «Защита значка мастерской на экране клана (тип мастерской без идентификатора)» (вкладка «Фиксы крашей»): экран клана откроется, просто у этой мастерской не будет значка типа."
+      - "После обновления открой экран клана один раз и найди в crashdoctor.log строки [CD WorkshopTypeId]: там названы мастерская, её город и тип. Потом проверь моды: ищи тот, что кладёт свой spworkshops.xml (папка ModuleData) или добавляет типы мастерских, и проверь без него."
+      - "НЕ отключай для проверки сразу несколько модов в идущей кампании — моды, которые хранят данные в сейве, не дадут ему загрузиться."
+    zh:
+      - "更新 Crash Doctor 并保持修复“家族界面作坊图标防护（没有 ID 的作坊类型）”开启（崩溃修复标签页）：家族界面即可打开，只是该作坊没有类型图标。"
+      - "更新后打开一次家族界面，在 crashdoctor.log 中查找 [CD WorkshopTypeId] 行：其中写明了作坊、所在城镇和类型。然后检查你的模组，找出自带 spworkshops.xml（ModuleData 文件夹）或添加作坊类型的那个，并在不加载它的情况下测试。"
+      - "不要为测试而在进行中的战役里一次移除多个模组——在存档中保存数据的模组会导致存档无法加载。"
+    zht:
+      - "更新 Crash Doctor 並保持修復「家族介面作坊圖示防護（沒有 ID 的作坊類型）」開啟（崩潰修復分頁）：家族介面即可打開，只是該作坊沒有類型圖示。"
+      - "更新後打開一次家族介面，在 crashdoctor.log 中尋找 [CD WorkshopTypeId] 行：其中寫明了作坊、所在城鎮和類型。然後檢查你的模組，找出自帶 spworkshops.xml（ModuleData 資料夾）或新增作坊類型的那個，並在不載入它的情況下測試。"
+      - "不要為測試而在進行中的戰役裡一次移除多個模組——在存檔中儲存資料的模組會導致存檔無法載入。"
+    tr:
+      - "Crash Doctor'ı güncelle ve \"Klan ekranı atölye simgesi koruması (kimliği olmayan atölye türü)\" düzeltmesini AÇIK tut (Çökme Düzeltmeleri sekmesi): klan ekranı açılır, yalnızca o atölyenin tür simgesi olmaz."
+      - "Güncellemeden sonra klan ekranını bir kez aç ve crashdoctor.log içinde [CD WorkshopTypeId] satırlarına bak: atölyeyi, kasabasını ve türü adlandırırlar. Sonra modlarında kendi spworkshops.xml dosyasını (ModuleData klasörü) getiren ya da atölye türleri ekleyen modu ara ve onsuz dene."
+      - "Bunu denemek için süren bir seferden aynı anda birkaç modu KALDIRMA - verisini kayıtta tutan modlar kaydın yüklenmesini engeller."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez le correctif « Protection de l'icône d'atelier sur l'écran du clan (type d'atelier sans identifiant) » ACTIVÉ (onglet Crash Fixes) : l'écran du clan s'ouvre alors, cet atelier n'a simplement pas d'icône de type."
+      - "Après la mise à jour, ouvrez une fois l'écran du clan et cherchez dans crashdoctor.log les lignes [CD WorkshopTypeId] : elles nomment l'atelier, sa ville et le type. Cherchez ensuite parmi vos mods celui qui fournit son propre spworkshops.xml (dossier ModuleData) ou ajoute des types d'atelier, et testez sans lui."
+      - "Ne retirez PAS plusieurs mods à la fois d'une campagne en cours pour tester - les mods qui stockent des données dans la sauvegarde l'empêcheront de se charger."
+  match:
+    all:
+      - managed_exception: { type_contains: "ArgumentNullException" }
+      - managed_exception: { frame_contains: "BrushWidget.SetState" }
+      - any:
+          - managed_exception: { frame_contains: "ClanWorkshopTypeVisualBrushWidget" }
+          - managed_exception: { frame_contains: "ClanIncomeTuple" }
+
+# Patrol whose home is not a town: DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit walks
+# mobileParty.HomeSettlement.Town.Buildings with no null check (1.3.15 ... 1.5.6, identical body). Vanilla gives
+# land patrols only to towns; a village patrol left in the save by a mod has Town == null. Reached from
+# PartyBase.PartySizeLimit <- the speed model <- MobilePartyVisual.Tick while MapScreen is built, so the crash
+# arrives wrapped in TargetInvocationException. Guarded by PatrolHomeWithoutTownSafetyPatch.
+- id: campaign.patrol_home_without_town_nre
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Report 9f098d98 (Crash Doctor 2.2.0.4, Bannerlord 1.4.8 + NavalDLC, seen 8x 2026-10-14..15). TargetInvocationException from GameStateScreenManager.CreateScreen <- SandBoxGameManager.OnLoadFinished, inner NullReferenceException at TaleWorlds.CampaignSystem.GameComponents.DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit <- GetPartyMemberSizeLimit <- (NavalDLCPartySizeLimitModel / ImprovedGarrisons GarrisonpartySizeLimitModel) <- PartyBase.get_PartySizeLimit <- DefaultPartySpeedCalculatingModel.CalculateLandBaseSpeed <- MobileParty.CalculateSpeed <- MobilePartyVisual.Tick <- MobilePartyVisualManager.OnInitialize <- MapScreen..ctor. The game's save-module check reported BetterPatrols MISSING; every session with BetterPatrols enabled loaded fine, every one without it crashed here, including a near-vanilla list (Native, SandBox, StoryMode, NavalDLC, Crash Doctor). Body read off the shipped TaleWorlds.CampaignSystem.dll of 1.3.15 ... 1.5.6: foreach over mobileParty.HomeSettlement.Town.Buildings; DefaultSettlementPatrolModel.CanSettlementHavePatrolParties requires settlement.IsTown."
+  requires_sources: [managed_exception]
+  title:
+    en: "Crash loading the map: a patrol party that belongs to a village — guarded by Crash Doctor"
+    ru: "Вылет при построении карты: патрульный отряд приписан к деревне — перехвачено Crash Doctor"
+    zh: "构建地图时崩溃：一支隶属于村庄的巡逻队——已由 Crash Doctor 拦截"
+    zht: "建構地圖時當機：一支隸屬於村莊的巡邏隊——已由 Crash Doctor 攔截"
+    tr: "Harita kurulurken çökme: bir köye bağlı devriye birliği — Crash Doctor tarafından yakalandı"
+    fr: "Plantage à la construction de la carte : une patrouille rattachée à un village — intercepté par Crash Doctor"
+  description:
+    en: |
+      The game crashed while working out the size of a patrol party - usually while building the world map
+      right after a save is loaded, so the save does not open at all. The game gives patrol parties only to
+      towns and sizes them by the town's guard house. Your save holds a patrol whose home is a village, so the
+      game looks for town buildings that do not exist and crashes. Such patrols are created by a mod that lets
+      villages keep patrols; the crash appears when the save is loaded WITHOUT that mod (the report lists the
+      modules the save expects but which are not enabled now).
+    ru: |
+      Игра упала, считая размер патрульного отряда — обычно при построении карты мира сразу после загрузки
+      сейва, так что сейв не открывается совсем. Игра даёт патрули только городам и считает их размер по
+      караульне города. В твоём сейве есть патруль, чей дом — деревня, поэтому игра ищет несуществующие
+      городские постройки и падает. Такие патрули создаёт мод, разрешающий патрули деревням; вылет появляется,
+      когда сейв грузят БЕЗ этого мода (в отчёте перечислены модули, которые сейв ждёт, а сейчас они не включены).
+    zh: |
+      游戏在计算巡逻队规模时崩溃——通常发生在读档后构建世界地图时，因此存档完全打不开。游戏只为城镇提供巡逻队，
+      并按城镇的卫戍所确定其规模。你的存档里有一支家园是村庄的巡逻队，游戏去找并不存在的城镇建筑，于是崩溃。
+      这种巡逻队由允许村庄拥有巡逻队的模组创建；在没有该模组的情况下读取存档时就会崩溃（报告中列出了存档需要、
+      但当前未启用的模块）。
+    zht: |
+      遊戲在計算巡邏隊規模時當機——通常發生在讀檔後建構世界地圖時，因此存檔完全打不開。遊戲只為城鎮提供巡邏隊，
+      並按城鎮的衛戍所確定其規模。你的存檔裡有一支家園是村莊的巡邏隊，遊戲去找並不存在的城鎮建築，於是當機。
+      這種巡邏隊由允許村莊擁有巡邏隊的模組建立；在沒有該模組的情況下讀取存檔時就會當機（報告中列出了存檔需要、
+      但目前未啟用的模組）。
+    tr: |
+      Oyun bir devriye birliğinin büyüklüğünü hesaplarken çöktü - genellikle bir kayıt yüklendikten hemen sonra
+      dünya haritası kurulurken, yani kayıt hiç açılmaz. Oyun devriye birliklerini yalnızca kasabalara verir ve
+      büyüklüklerini kasabanın muhafız binasına göre belirler. Kaydında evi bir köy olan bir devriye var; oyun var
+      olmayan kasaba binalarını arar ve çöker. Böyle devriyeleri köylerin devriye tutmasına izin veren bir mod
+      oluşturur; çökme, kayıt o mod OLMADAN yüklendiğinde ortaya çıkar (rapor, kaydın beklediği ama şu anda etkin
+      olmayan modülleri listeler).
+    fr: |
+      Le jeu a planté en calculant la taille d'une patrouille - en général pendant la construction de la carte du
+      monde juste après le chargement d'une sauvegarde, si bien que la sauvegarde ne s'ouvre pas du tout. Le jeu ne
+      donne des patrouilles qu'aux villes et les dimensionne d'après le poste de garde de la ville. Votre sauvegarde
+      contient une patrouille dont le foyer est un village : le jeu cherche des bâtiments urbains qui n'existent pas
+      et plante. De telles patrouilles sont créées par un mod qui permet aux villages d'avoir des patrouilles ; le
+      plantage apparaît quand la sauvegarde est chargée SANS ce mod (le rapport liste les modules que la sauvegarde
+      attend mais qui ne sont pas activés maintenant).
+  fix:
+    en:
+      - "Load this save with the mods it was made with: enable again the modules the report lists as missing from the save (a patrol mod among them) - the save then loads as before."
+      - "Or update Crash Doctor and keep the fix \"Patrol-party guard (a patrol that belongs to a village)\" ON (Crash Fixes tab): the map then loads and the game disbands that patrol on its own at the next daily tick."
+      - "Do not remove mods from a running campaign - mods that store data in the save leave objects behind that the game cannot handle without them."
+    ru:
+      - "Загружай этот сейв с теми модами, с которыми он сделан: снова включи модули, которые отчёт называет отсутствующими (среди них мод на патрули) — сейв загрузится как раньше."
+      - "Или обнови Crash Doctor и держи включённым фикс «Защита патрульных отрядов (патруль, приписанный к деревне)» (вкладка «Фиксы крашей»): карта загрузится, а игра сама распустит этот патруль на ближайшем суточном тике."
+      - "Не отключай моды посреди кампании — моды, которые хранят данные в сейве, оставляют объекты, с которыми игра без них не справляется."
+    zh:
+      - "使用制作该存档时的模组来读取它：重新启用报告中列为存档缺少的模块（其中包括一个巡逻模组）——存档就能像以前一样读取。"
+      - "或者更新 Crash Doctor 并保持修复“巡逻队防护（隶属于村庄的巡逻队）”开启（崩溃修复标签页）：地图即可加载，游戏会在下一次每日结算时自行解散这支巡逻队。"
+      - "不要在进行中的战役里移除模组——在存档中保存数据的模组会留下游戏在没有它们时无法处理的对象。"
+    zht:
+      - "使用製作該存檔時的模組來讀取它：重新啟用報告中列為存檔缺少的模組（其中包括一個巡邏模組）——存檔就能像以前一樣讀取。"
+      - "或者更新 Crash Doctor 並保持修復「巡邏隊防護（隸屬於村莊的巡邏隊）」開啟（崩潰修復分頁）：地圖即可載入，遊戲會在下一次每日結算時自行解散這支巡邏隊。"
+      - "不要在進行中的戰役裡移除模組——在存檔中儲存資料的模組會留下遊戲在沒有它們時無法處理的物件。"
+    tr:
+      - "Bu kaydı yapıldığı modlarla yükle: raporun kayıtta eksik olarak listelediği modülleri (aralarında bir devriye modu) yeniden etkinleştir - kayıt eskisi gibi yüklenir."
+      - "Ya da Crash Doctor'ı güncelle ve \"Devriye birliği koruması (bir köye bağlı devriye)\" düzeltmesini AÇIK tut (Çökme Düzeltmeleri sekmesi): harita yüklenir ve oyun o devriyeyi bir sonraki günlük tikte kendisi dağıtır."
+      - "Süren bir seferden mod kaldırma - verisini kayıtta tutan modlar, oyunun onlarsız başa çıkamadığı nesneler bırakır."
+    fr:
+      - "Chargez cette sauvegarde avec les mods avec lesquels elle a été faite : réactivez les modules que le rapport indique comme manquants pour la sauvegarde (dont un mod de patrouilles) - la sauvegarde se charge alors comme avant."
+      - "Ou mettez Crash Doctor à jour et gardez le correctif « Protection des patrouilles (une patrouille rattachée à un village) » ACTIVÉ (onglet Crash Fixes) : la carte se charge alors et le jeu dissout de lui-même cette patrouille au tick quotidien suivant."
+      - "Ne retirez pas de mods d'une campagne en cours - les mods qui stockent des données dans la sauvegarde laissent des objets que le jeu ne sait pas gérer sans eux."
+  match:
+    all:
+      - any:
+          - managed_exception: { frame_contains: "DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit" }
+          - managed_exception: { stack_contains: "DefaultPartySizeLimitModel.CalculatePatrolPartySizeLimit" }
+      - any:
+          - managed_exception: { type_contains: "NullReference" }
+          - managed_exception: { stack_contains: "System.NullReferenceException" }
+
+# MovementOrder's static fields are built with new MovementOrder(enum), whose constructor does
+# new Timer(Mission.Current.CurrentTime, ...) - every branch 1.2.10 ... 1.5.6. Run outside a mission, the .cctor
+# throws NullReferenceException, .NET caches it, and every later touch of MovementOrder throws
+# TypeInitializationException: the first Formation of each battle (Formation..ctor -> Reset) kills the game while the
+# armies are set up. Crash Doctor up to 2.2.2.1 caused this itself on some setups by patching MovementOrder.IsApplicable
+# on the campaign map (its log shows "[CD PatchSafety] MovementOrder.IsApplicable: TypeInitializationException" right
+# after the save loads); 2.2.2.2 patches it only inside a mission. Any mod touching MovementOrder on the map does the same.
+- id: mission.movement_order_type_init_dead
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash 016cce1c (Crash Doctor 2.2.0.4, Bannerlord 1.4.8, Mono runtime, seen 6x 2026-11-03 in six sessions, every siege). TypeInitializationException 'The type initializer for TaleWorlds.MountAndBlade.MovementOrder threw an exception' <- inner NullReferenceException at MovementOrder..ctor(MovementOrderEnum) [0x0006b] <- MovementOrder..cctor; outer stack Formation.Reset <- Formation..ctor <- Team.Initialize <- Mission+TeamCollection.Add <- MissionCombatantsLogic.AddEnemyTeam <- Mission.AfterStart. In every session crashdoctor.log logged '[CD PatchSafety] MovementOrder.IsApplicable: TypeInitializationException' right after the save loaded - the first touch of the type. Decompiled MovementOrder(MovementOrderEnum): this._tickTimer = new Timer(Mission.Current.CurrentTime, 0.5f, true). RTSCamera.CommandSystem's Patch_MovementOrder documents the same trap and patches only after Mission.Current is set."
+  requires_sources: [managed_exception]
+  title:
+    en: "Every battle crashes while the armies are set up: the game's battle-order type broke earlier in this session"
+    ru: "Каждый бой падает при расстановке армий: тип боевых приказов игры сломался раньше в этой сессии"
+    zh: "每场战斗都在部署军队时崩溃：游戏的战斗指令类型在本次会话早些时候已损坏"
+    zht: "每場戰鬥都在部署軍隊時當機：遊戲的戰鬥指令類型在本次工作階段稍早已損壞"
+    tr: "Her savaş ordular yerleştirilirken çöküyor: oyunun savaş emri türü bu oturumda daha önce bozuldu"
+    fr: "Chaque bataille plante pendant le déploiement des armées : le type des ordres de bataille du jeu s'est cassé plus tôt dans la session"
+  description:
+    en: |
+      The crash is not in the battle itself. The game type that holds battle orders (MovementOrder) can only be
+      prepared while a battle exists - it reads the battle's clock. Something touched it earlier, on the campaign
+      map, the preparation failed, and .NET remembers that failure for the rest of the session: from then on every
+      battle closes the game as soon as the first army formation is created. Your save is NOT damaged - nothing of
+      this is stored in it, and after a restart the game is clean again until the same thing touches the type.
+      Crash Doctor 2.2.2.1 and older did this itself on some setups (its siege-deploy guard was installed on the
+      campaign map); Crash Doctor 2.2.2.2 and newer install it only inside a battle. If you are on the newer
+      version, a mod that works with battle orders touched the type on the map.
+    ru: |
+      Вылет не в самом бою. Тип игры, который хранит боевые приказы (MovementOrder), можно подготовить только когда
+      бой уже идёт — он читает часы боя. Что-то тронуло его раньше, на карте кампании, подготовка упала, и .NET
+      запоминает этот сбой до конца сессии: с этого момента каждый бой закрывает игру, как только создаётся первый
+      строй армии. Сейв НЕ повреждён — ничего из этого в нём не хранится, после перезапуска игра снова чистая, пока
+      то же самое не тронет тип ещё раз. Crash Doctor 2.2.2.1 и старше делал это сам на части сборок (его защита
+      расстановки в осаде ставилась на карте кампании); Crash Doctor 2.2.2.2 и новее ставит её только внутри боя.
+      Если у тебя новая версия — тип на карте тронул мод, работающий с боевыми приказами.
+    zh: |
+      崩溃并不发生在战斗本身。保存战斗指令的游戏类型（MovementOrder）只能在战斗进行时初始化——它要读取战斗时钟。
+      之前在战役地图上有东西触碰了它，初始化失败，而 .NET 会在本次会话剩余时间里记住这次失败：从那以后，每场战斗
+      在创建第一个军队阵型时就会关闭游戏。你的存档没有损坏——这些都不保存在存档里，重启后游戏恢复正常，直到同样的
+      东西再次触碰该类型。Crash Doctor 2.2.2.1 及更早版本在部分配置上会亲自造成这种情况（其围城布阵防护在战役地图上
+      安装）；Crash Doctor 2.2.2.2 及更新版本只在战斗内安装它。如果你已是新版本，那么是某个处理战斗指令的模组在地图上
+      触碰了该类型。
+    zht: |
+      當機並不發生在戰鬥本身。儲存戰鬥指令的遊戲類型（MovementOrder）只能在戰鬥進行時初始化——它要讀取戰鬥時鐘。
+      之前在戰役地圖上有東西觸碰了它，初始化失敗，而 .NET 會在本次工作階段剩餘時間裡記住這次失敗：從那以後，每場
+      戰鬥在建立第一個軍隊陣型時就會關閉遊戲。你的存檔沒有損壞——這些都不儲存在存檔裡，重新啟動後遊戲恢復正常，
+      直到同樣的東西再次觸碰該類型。Crash Doctor 2.2.2.1 及更早版本在部分配置上會親自造成這種情況（其圍城佈陣防護在
+      戰役地圖上安裝）；Crash Doctor 2.2.2.2 及更新版本只在戰鬥內安裝它。如果你已是新版本，那麼是某個處理戰鬥指令的
+      模組在地圖上觸碰了該類型。
+    tr: |
+      Çökme savaşın kendisinde değil. Savaş emirlerini tutan oyun türü (MovementOrder) yalnızca bir savaş varken
+      hazırlanabilir - savaşın saatini okur. Daha önce, sefer haritasında bir şey ona dokundu, hazırlık başarısız oldu
+      ve .NET bu hatayı oturumun sonuna kadar hatırlar: o andan itibaren her savaş, ilk ordu düzeni oluşturulur
+      oluşturulmaz oyunu kapatır. Kaydın ZARAR GÖRMEDİ - bunların hiçbiri kayıtta tutulmaz; yeniden başlatınca oyun,
+      aynı şey türe tekrar dokunana kadar temizdir. Crash Doctor 2.2.2.1 ve öncesi bunu bazı kurulumlarda kendisi
+      yapıyordu (kuşatma yerleşimi koruması sefer haritasında kuruluyordu); Crash Doctor 2.2.2.2 ve sonrası onu
+      yalnızca savaşın içinde kurar. Yeni sürümdeysen, türe haritada savaş emirleriyle çalışan bir mod dokundu.
+    fr: |
+      Le plantage n'a pas lieu dans la bataille elle-même. Le type du jeu qui contient les ordres de bataille
+      (MovementOrder) ne peut être préparé que pendant une bataille - il lit l'horloge de la bataille. Quelque chose
+      l'a touché plus tôt, sur la carte de campagne, la préparation a échoué, et .NET garde cet échec en mémoire
+      jusqu'à la fin de la session : dès lors, chaque bataille ferme le jeu dès que la première formation d'armée est
+      créée. Votre sauvegarde n'est PAS endommagée - rien de tout cela n'y est stocké ; après un redémarrage le jeu est
+      sain jusqu'à ce que la même chose touche à nouveau le type. Crash Doctor 2.2.2.1 et versions antérieures le
+      faisaient eux-mêmes sur certaines configurations (leur protection du déploiement de siège s'installait sur la
+      carte de campagne) ; Crash Doctor 2.2.2.2 et suivants ne l'installent qu'à l'intérieur d'une bataille. Si vous
+      avez déjà la nouvelle version, c'est un mod qui manipule les ordres de bataille qui a touché le type sur la carte.
+  fix:
+    en:
+      - "Update Crash Doctor to 2.2.2.2 or newer, restart the game and load the same save - the save itself needs no repair."
+      - "Until you can update: turn Crash Doctor off in the launcher, or switch off the fix \"Siege-deploy crash guard (stale formation order)\" on its Crash Fixes tab and restart the game."
+      - "If it still happens on 2.2.2.2 or newer: send crashdoctor.log - the first line that names MovementOrder shows which mod touched it outside a battle."
+    ru:
+      - "Обнови Crash Doctor до 2.2.2.2 или новее, перезапусти игру и загрузи тот же сейв — чинить сам сейв не нужно."
+      - "Пока не обновился: выключи Crash Doctor в лаунчере или выключи фикс «Защита от вылета при расстановке в осаде (устаревший приказ строя)» на вкладке «Фиксы крашей» и перезапусти игру."
+      - "Если на 2.2.2.2 и новее повторяется — пришли crashdoctor.log: первая строка с MovementOrder покажет, какой мод тронул тип вне боя."
+    zh:
+      - "将 Crash Doctor 更新到 2.2.2.2 或更高版本，重启游戏并读取同一个存档——存档本身无需修复。"
+      - "在能够更新之前：在启动器中关闭 Crash Doctor，或在其“崩溃修复”标签页关闭“围城布阵崩溃防护（陈旧的阵型命令）”修复，然后重启游戏。"
+      - "如果在 2.2.2.2 或更高版本上仍然发生：请发送 crashdoctor.log——其中第一条提到 MovementOrder 的记录会显示是哪个模组在战斗之外触碰了它。"
+    zht:
+      - "將 Crash Doctor 更新到 2.2.2.2 或更新版本，重新啟動遊戲並讀取同一個存檔——存檔本身無需修復。"
+      - "在能夠更新之前：在啟動器中關閉 Crash Doctor，或在其「崩潰修復」分頁關閉「圍城佈陣崩潰防護（陳舊的陣型命令）」修復，然後重新啟動遊戲。"
+      - "如果在 2.2.2.2 或更新版本上仍然發生：請傳送 crashdoctor.log——其中第一條提到 MovementOrder 的記錄會顯示是哪個模組在戰鬥之外觸碰了它。"
+    tr:
+      - "Crash Doctor'ı 2.2.2.2 veya daha yeni bir sürüme güncelle, oyunu yeniden başlat ve aynı kaydı yükle - kaydın kendisinin onarıma ihtiyacı yok."
+      - "Güncelleyene kadar: başlatıcıda Crash Doctor'ı kapat ya da Çökme Düzeltmeleri sekmesinde \"Kuşatma yerleşimi çökme koruması (eski dizilim emri)\" düzeltmesini kapatıp oyunu yeniden başlat."
+      - "2.2.2.2 veya sonrasında hâlâ oluyorsa: crashdoctor.log gönder - MovementOrder'ı anan ilk satır, türe savaş dışında hangi modun dokunduğunu gösterir."
+    fr:
+      - "Mettez Crash Doctor à jour en 2.2.2.2 ou plus récent, redémarrez le jeu et chargez la même sauvegarde - la sauvegarde elle-même n'a besoin d'aucune réparation."
+      - "En attendant la mise à jour : désactivez Crash Doctor dans le lanceur, ou désactivez le correctif « Anti-plantage : déploiement de siège (ordre de formation périmé) » dans son onglet Crash Fixes et redémarrez le jeu."
+      - "Si cela se produit encore en 2.2.2.2 ou plus récent : envoyez crashdoctor.log - la première ligne qui mentionne MovementOrder indique quel mod a touché le type hors d'une bataille."
+  match:
+    all:
+      - managed_exception: { type_contains: "TypeInitializationException" }
+      - managed_exception: { message_contains: "TaleWorlds.MountAndBlade.MovementOrder" }
+
+# STARTUP crash, ANY mod: Harmony cannot find the game method a patch class names. Harmony wraps the reason:
+#   HarmonyLib.HarmonyException: Patching exception in method null
+#     ---> System.ArgumentException: Undefined target method for patch method static System.Void
+#          <Mod.Namespace>.<PatchClass>::Postfix(...)
+#   ← HarmonyLib.Harmony.PatchAll ← Module.SetInitialModuleScreenAsRootScreen ← Module.OnApplicationTick
+# The outer message is generic; only the INNER message names the crash, hence stack_contains (the full
+# Exception.ToString(), inner exceptions included). The rule is bound to no mod: the culprit is the namespace
+# of the patch class in that message — RickLauncher maps it to a launched module and names it on the card.
+# The RBM-specific rule above (startup.mod_harmony_patch_undefined_target) keeps its case — the mod's own
+# ApplyHarmonyPatches frame in the stack; this one covers the rest, where PatchAll is called straight from the
+# game's code and no mod frame is left (optimised away).
+# Observed: client crash 2026-11-06 (RickLauncher 2.4.8.0, Bannerlord 1.4.8): BannerlordExpanded.ChildrenExpanded
+# built from v1.2.10.2 patches Agent.EquipItemsFromSpawnEquipment(bool) — in 1.3.15+ that method takes
+# (bool, bool, bool, int), so the one-bool overload does not exist and the game dies on the main menu.
+- id: startup.harmony_patch_target_missing
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash 2026-11-06 (crash sig 83015dd3, Bannerlord 1.4.8, 21 modules): HarmonyLib.HarmonyException 'Patching exception in method null' ← inner ArgumentException 'Undefined target method for patch method static System.Void BannerlordExpanded.ChildrenExpanded.Patches.VulnerableChildrenPatch::Postfix(TaleWorlds.MountAndBlade.Agent __instance)' ← Harmony.PatchAll ← Module.SetInitialModuleScreenAsRootScreen_Patch2 ← Module.OnApplicationTick_Patch1. Confirmed against the game API: Agent.EquipItemsFromSpawnEquipment(bool) exists in 1.2.10 only; 1.3.15–1.5.x have (bool, bool, bool, int). Captured by RickCrashCatch."
+  requires_sources: [managed_exception]
+  title:
+    en: "Startup crash — a mod is built for another version of the game: it patches a game method that is not there"
+    ru: "Вылет на старте — мод собран под другую версию игры: он патчит метод игры, которого нет"
+    zh: "启动崩溃——某个模组是为其他游戏版本构建的：它修补的游戏方法并不存在"
+    zht: "啟動崩潰——某個模組是為其他遊戲版本建置的：它修補的遊戲方法並不存在"
+    tr: "Başlangıç çökmesi — bir mod oyunun başka bir sürümü için yapılmış: var olmayan bir oyun metodunu yamalıyor"
+    fr: "Plantage au démarrage — un mod a été conçu pour une autre version du jeu : il patche une méthode du jeu qui n'existe pas"
+  description:
+    en: |
+      Harmony stopped the game on the way to the main menu: «Undefined target method for patch method …».
+      One of a mod's patch classes names a game method (or one particular overload of it) that this version
+      of Bannerlord does not have, so Harmony cannot bind the patch and the whole PatchAll of that mod fails.
+      The mod is the one whose namespace starts the patch class name in the message below. It was built for
+      another version of the game. Shaders and the graphics driver have nothing to do with it.
+    ru: |
+      Harmony остановил игру по дороге в главное меню: «Undefined target method for patch method …».
+      Один из патч-классов мода называет метод игры (или конкретный его вариант с таким набором параметров),
+      которого в этой версии Bannerlord нет, — Harmony не может привязать патч, и весь PatchAll этого мода
+      падает. Виновник — мод, с пространства имён которого начинается имя патч-класса в сообщении ниже. Он
+      собран под другую версию игры. Шейдеры и драйвер видеокарты ни при чём.
+    zh: |
+      Harmony 在进入主菜单的途中让游戏停止：“Undefined target method for patch method …”。某个模组的
+      补丁类指向的游戏方法（或该方法的某个特定重载）在此版本的 Bannerlord 中不存在，Harmony 无法绑定该
+      补丁，这个模组的整个 PatchAll 都会失败。元凶是下方消息中补丁类名开头的命名空间所属的模组，它是为
+      其他游戏版本构建的。与着色器和显卡驱动无关。
+    zht: |
+      Harmony 在進入主選單的途中讓遊戲停止：「Undefined target method for patch method …」。某個模組的
+      修補類別指向的遊戲方法（或該方法的某個特定多載）在此版本的 Bannerlord 中不存在，Harmony 無法繫結該
+      修補，這個模組的整個 PatchAll 都會失敗。元兇是下方訊息中修補類別名稱開頭的命名空間所屬的模組，它是為
+      其他遊戲版本建置的。與著色器和顯示卡驅動無關。
+    tr: |
+      Harmony oyunu ana menüye giderken durdurdu: «Undefined target method for patch method …». Bir modun
+      yama sınıflarından biri, Bannerlord'un bu sürümünde olmayan bir oyun metodunu (ya da onun belirli bir
+      aşırı yüklemesini) gösteriyor; Harmony yamayı bağlayamıyor ve o modun tüm PatchAll çağrısı başarısız
+      oluyor. Suçlu, aşağıdaki mesajda yama sınıfı adının başındaki ad alanına sahip moddur; oyunun başka bir
+      sürümü için yapılmış. Shader'lar ve ekran kartı sürücüsüyle ilgisi yok.
+    fr: |
+      Harmony a arrêté le jeu en route vers le menu principal : « Undefined target method for patch method … ».
+      L'une des classes de patch d'un mod désigne une méthode du jeu (ou une surcharge précise de celle-ci)
+      absente de cette version de Bannerlord : Harmony ne peut pas lier le patch et tout le PatchAll de ce mod
+      échoue. Le coupable est le mod dont l'espace de noms ouvre le nom de la classe de patch dans le message
+      ci-dessous ; il a été conçu pour une autre version du jeu. Les shaders et le pilote graphique n'y sont pour rien.
+  fix:
+    en:
+      - "Switch that mod off — the game will start without it."
+      - "Or install the build of that mod made for your version of the game (the mod's page on the Steam Workshop or Nexus says which game version each file is for)."
+      - "Rebuilding shaders or updating the graphics driver will NOT help."
+    ru:
+      - "Выключи этот мод — без него игра запустится."
+      - "Или поставь сборку этого мода под твою версию игры (на странице мода в Мастерской Steam или на Nexus написано, под какую версию игры каждый файл)."
+      - "Пересборка шейдеров и обновление драйвера НЕ помогут."
+    zh:
+      - "关闭这个模组——没有它游戏就能启动。"
+      - "或者安装为你的游戏版本构建的该模组（Steam 创意工坊或 Nexus 上的模组页面会写明每个文件对应的游戏版本）。"
+      - "重建着色器或更新显卡驱动都无济于事。"
+    zht:
+      - "關閉這個模組——沒有它遊戲就能啟動。"
+      - "或者安裝為你的遊戲版本建置的該模組（Steam 工作坊或 Nexus 上的模組頁面會寫明每個檔案對應的遊戲版本）。"
+      - "重建著色器或更新顯示卡驅動都無濟於事。"
+    tr:
+      - "O modu kapat — oyun onsuz açılır."
+      - "Ya da o modun oyun sürümün için yapılmış derlemesini kur (modun Steam Atölyesi veya Nexus sayfası her dosyanın hangi oyun sürümü için olduğunu yazar)."
+      - "Shader'ları yeniden oluşturmak veya ekran kartı sürücüsünü güncellemek YARDIMCI OLMAZ."
+    fr:
+      - "Désactive ce mod — le jeu démarrera sans lui."
+      - "Ou installe la version de ce mod faite pour ta version du jeu (la page du mod sur le Workshop Steam ou sur Nexus indique pour quelle version du jeu est chaque fichier)."
+      - "Reconstruire les shaders ou mettre à jour le pilote graphique NE servira à rien."
+  match:
+    all:
+      - managed_exception: { type_contains: "HarmonyException" }
+      - managed_exception: { stack_contains: "Undefined target method for patch method" }
+    none:
+      - managed_exception: { frame_contains: "ApplyHarmonyPatches" }

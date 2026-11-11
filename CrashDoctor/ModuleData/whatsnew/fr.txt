@@ -1,42 +1,38 @@
 Merci d'utiliser Crash Doctor !
 
-NOS PROPRES BUGS, CORRIGÉS
+NOTRE PROPRE BUG, CORRIGÉ
 
-• Sur certaines installations, Crash Doctor faisait lui-même planter le jeu à chaque changement d'effectif d'un groupe : le jeu chargeait la version du mod prévue pour 1.2 au lieu de celle pour 1.3 et plus. Les deux versions portent désormais des noms différents, et le chargeur refuse la mauvaise au lieu de l'exécuter.
+• Sur certaines configurations, Crash Doctor lui-même cassait chaque bataille jusqu'au redémarrage du jeu : l'une de ses protections s'installait sur la carte de campagne et endommageait le type d'ordres de bataille du jeu. Elle ne s'installe désormais qu'à l'intérieur d'une bataille. Les sauvegardes n'ont pas été touchées.
 
-• La réparation de sauvegarde « groupes détruits revenus sur la carte » n'a jamais fonctionné et, à chaque rechargement, annonçait une réparation qui n'avait pas eu lieu. Réécrite : elle vérifie désormais la carte une fois le chargement terminé.
+SÉCURITÉ
 
-• report.txt n'était pas écrit quand le jeu tourne sur l'environnement .NET Core. Corrigé.
+• Les actions administrateur n'acceptent plus de noms de dossiers ni de fichiers qui pourraient devenir des commandes. Les liens n'ouvrent que des adresses web. La base de données des mods ne peut plus être remplacée par un fichier placé à côté du mod.
 
-NOUVEAUTÉS
+NOUVELLES PROTECTIONS CONTRE LES PLANTAGES
 
-• Onglet Mods : une dépendance écrite sous l'ancien nom d'un mod (les extensions d'Europe 1700 qui demandent EoE1700) n'est plus signalée manquante si le mod renommé est installé. Les personnages qui empruntent des ensembles d'équipement qu'aucun mod ne définit sont nommés avant le début de la campagne.
+• Plantage sur la carte quand un objet d'un mod retiré (sans catégorie) arrive dans une ville : l'objet est réparé.
 
-• Linux / Steam Deck (Proton) : les vérifications qui modifient des réglages Windows ne sont plus proposées.
+• Plantage sur la carte quand un mod déplace un héros mort dans un lieu (LT Education).
 
-• Tales from the Age of Men : Crash Doctor croyait Harmony désactivé et ses protections restaient inactives. Corrigé.
+• Plantage en bataille dû à des copies vides de troupes dans une sauvegarde : remplacées par les vraies troupes après le chargement, et les nouvelles copies sont arrêtées quand un mod les ajoute.
 
-• Nettoyage de sauvegarde : nouvelle case « Supprimer aussi les groupes défaillants » — désactivée par défaut, elle ne touche jamais votre propre groupe.
+• Plantage sur la carte quand un chemin est cherché vers un point hors de la zone praticable.
 
-• Le report.txt exporté masque votre nom d'utilisateur Windows et le nom de l'ordinateur.
+• Plantage quotidien sur la carte quand un héros porte une arme dans l'emplacement de bannière.
 
-• Les cartes du cache de shaders ne suppriment plus les fichiers fournis avec le jeu ou les mods.
+• Plantage de l'écran du clan quand un type d'atelier n'a pas d'identifiant.
 
-NOUVELLES PROTECTIONS
+• Sauvegarde qui ne se charge pas parce qu'un village possède une patrouille.
 
-• Plantage sur la carte 20 à 30 secondes après chaque chargement : un clan sans chef au tick quotidien.
+• Plantage au retour sur la carte après une bataille : hauteur du sol demandée à une scène sans sol.
 
-• Plantage au déploiement en siège : un mod a demandé à une formation vide son ennemi le plus proche.
+• La protection des caravanes couvre aussi un marchand qui ne se trouve dans aucun lieu.
 
-• Plantage à l'ouverture d'un menu de lieu qui demande des endroits que le lieu n'a pas.
+DIAGNOSTIC DES PLANTAGES
 
-• Plantage en ville ou au village : un habitant absent de la liste de l'endroit qu'il parcourt.
+• Nouvelles cartes : chaque bataille plante après la casse du type d'ordres de bataille ; une arme quitte la main pendant que son son est joué ; un modèle de navire de War Sails déjà supprimé.
 
-• Plantage TOR en bataille en tuant une unité dont la troupe n'a pas de culture.
-
-• Plantage au début d'une nouvelle campagne : un personnage emprunte un ensemble d'équipement inexistant.
-
-• La protection « groupe sans propriétaire » couvre aussi la réparation quotidienne des navires de War Sails.
+• « Retirez Faster Ships » n'apparaît que si vous avez Faster Ships, et la carte « échec de la vérification d'intégrité » seulement sur un jeu sans mods.
 
 Crash Doctor est fait par une seule personne et vit des dons. S'il vous a sauvé une bataille ou une sauvegarde, le bouton Don est en bas de sa fenêtre.
 

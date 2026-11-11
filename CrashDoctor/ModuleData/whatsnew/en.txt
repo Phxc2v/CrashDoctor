@@ -1,42 +1,38 @@
 Thanks for using Crash Doctor!
 
-OUR OWN BUGS, FIXED
+OUR OWN BUG, FIXED
 
-• On some setups Crash Doctor itself crashed the game whenever a party's roster changed: the game picked up the mod's build for 1.2 instead of the one for 1.3 and later. The two builds now have different names, and the loader refuses a wrong one instead of running it.
+• On some setups Crash Doctor itself broke every battle until the game was restarted: one of its guards was installed on the campaign map and damaged the game's battle-order type. It now installs only inside a battle. Saves were not affected.
 
-• The "destroyed parties back on the map" save repair never worked once, and on every reload it reported a repair that did not happen. Rewritten: it now checks the map after the load has finished.
+SECURITY
 
-• report.txt was not written when the game runs on the .NET Core runtime. Fixed.
-
-WHAT'S NEW
-
-• Mods tab: a dependency written against a mod's old name (Europe 1700 add-ons asking for EoE1700) is no longer reported as missing when the renamed mod is installed. Characters borrowing equipment sets no mod defines are named before the campaign starts.
-
-• Linux / Steam Deck (Proton): checks that change Windows settings are no longer offered.
-
-• Tales from the Age of Men: Crash Doctor saw Harmony as off and its live guards stood idle. Fixed.
-
-• Save cleaning: a new "also remove glitched parties" box — off by default, and it never touches your own party.
-
-• The exported report.txt hides your Windows user name and PC name.
-
-• The shader-cache cards no longer delete files shipped with the game or with mods.
+• Administrator actions no longer accept folder names or files that could be turned into commands. Links open only web addresses. The mod database can no longer be replaced by a file next to the mod.
 
 NEW CRASH GUARDS
 
-• A map crash 20–30 seconds after every load: a clan with no leader on the daily tick.
+• Map crash when an item from a removed mod (no category) reaches a town: the item is repaired.
 
-• A siege deployment crash: a mod asked an empty formation for its nearest enemy.
+• Map crash when a mod moves a dead hero into a settlement (LT Education).
 
-• A crash opening a settlement menu that asks for places the settlement does not have.
+• Battle crash from empty copies of troops in a save: replaced with the real troops after loading, and new copies are stopped when a mod adds them.
 
-• A town or village crash: a resident missing from the list of the place they walk through.
+• Map crash when a route is searched to a point off the walkable map.
 
-• A TOR battle crash on killing a unit whose troop has no culture.
+• Daily map crash when a hero carries a weapon in the banner slot.
 
-• A new-campaign crash: a character borrows an equipment set that does not exist.
+• Clan screen crash when a workshop type has no id.
 
-• The ownerless-party guard now also covers War Sails' daily ship repair.
+• Save that will not load because a village owns a patrol.
+
+• Crash on returning to the map after a battle: ground height asked on a scene with no ground.
+
+• The caravan guard now also covers a merchant who is not in any settlement.
+
+CRASH DIAGNOSIS
+
+• New cards: every battle crashing after the battle-order type broke; a weapon leaving a hand while its sound plays; a War Sails ship model already removed.
+
+• "Remove Faster Ships" is shown only when you have Faster Ships, and the "integrity check failed" card only on an unmodded game.
 
 Crash Doctor is made by one person and lives on donations. If it has saved you a battle or a save, the Donate button is at the bottom of its window.
 

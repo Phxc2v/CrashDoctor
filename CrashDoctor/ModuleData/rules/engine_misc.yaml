@@ -506,11 +506,19 @@
       - "Si vous avez des mods (ce qui est le cas — vérifiez 'Used Modules' dans les preuves) : le drapeau est normal, ne vous inquiétez pas. Envoyez le bundle à t.me/CodeRickTg / discord.gg/ZDJZFxQeMV, l'équipe de support gère les plantages avec mods."
       - "Si vous N'AVEZ PAS de mods et que vous voyez toujours cela : utilisez Vérifier l'intégrité de Steam (détecte les fichiers vanilla remplacés), puis réinstallez les outils de superposition conflictuels (NVIDIA Filters, Reshade, MSI Afterburner OSD)."
       - "Crash Doctor → Tune-Up → la carte 'SHA-256 integrity check' détecte les corruptions côté mod que Steam Verify ne voit pas."
+  # The engine writes False for EVERY game with a non-official module loaded, so on a modded
+  # game the card says nothing — and when no other rule recognises the crash it became the only
+  # "verdict" (client complaint 2026-11-09). Shown only when no unofficial module is in the
+  # crash's module list: that is the one case where False means a replaced / mismatched vanilla file.
   match:
     all:
       - crash_tag:
           path: "Campaign Dump Integrity/Game Integrity is Achieved"
           contains: "False"
+    none:
+      - module_list:
+          count_above: "0"
+          excluding_official: "true"
 
 - id: mods.heavy_stack_with_tor
   category: tor_compatibility

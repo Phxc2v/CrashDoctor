@@ -314,3 +314,303 @@
   match:
     all:
       - native_fault: { kind: "mod" }
+
+# 1.4.8 only (TaleWorlds.Native.dll build stamp 0x6a731f96): +0x4f8271 is `mov eax,[r8+0x128]` in the
+# navmesh path search reached from engine callback 941 (Scene.GetPathBetweenAIFaces ... region switch
+# cost). The managed entry indexes the face table with the ending face index unchecked, so -1 (a point
+# off the navigation mesh) yields r8 = -1 and a read at 0x127. Guarded by NavMeshInvalidFaceSafetyPatch.
+- id: native.navmesh_path_off_mesh_point
+  category: engine
+  severity: critical
+  confidence: high
+  evidence_source: "Client report 2026-10-07 (Crash Doctor 2.2.0.4, Bannerlord 1.4.8 + NavalDLC, FastMode, MoreNationsRemastered): 0xC0000005 at TaleWorlds.Native.dll+0x4f8271, read at 0x127. Disassembled against the archived 1.4.8 TaleWorlds.Native.dll (PE stamp 0x6a731f96): the instruction reads [r8+0x128] with r8 = the ending face pointer, null-checked but not range-checked; its caller chain 0x4d5f40 -> 0x4e8080 -> 0x4f81b0 starts at the function registered as callback 941 = enm_IMono_Scene_get_path_between_ai_face_indices_with_region_switch_cost, which loads faces[endingFace] with no bounds check. SandBoxNavigationCache.CheckBeingNeighbor passes a -1 face after only Debug.FailedAssert(\"Settlement navFace index should not be -1\")."
+  requires_sources: [minidump]
+  title:
+    en: "Campaign-map crash - a route was asked for a point outside the walkable map"
+    ru: "Вылет на карте — запрошен маршрут к точке вне проходимой карты"
+    zh: "战役地图崩溃——请求了一条通往可通行地图之外某点的路线"
+    zht: "戰役地圖當機——請求了一條通往可通行地圖之外某點的路線"
+    tr: "Sefer haritası çökmesi - yürünebilir haritanın dışındaki bir noktaya rota istendi"
+    fr: "Plantage sur la carte de campagne - un itinéraire a été demandé vers un point hors de la carte praticable"
+  description:
+    en: |
+      The game crashed inside its own route-finding on the campaign map. A route was requested to or
+      from a point that is not on the map's walkable ground — usually a settlement gate or port that a
+      mod placed off the walkable area, or a position from an older map that the 1.4 land/sea map no
+      longer covers. The engine does not check for such a point: it reads past its own map data and the
+      game closes without an error message. Crash Doctor 2.2.1.3 and later answer such a request as
+      "no route" instead, so the game keeps running.
+    ru: |
+      Игра упала внутри собственного поиска маршрута на карте кампании. Был запрошен маршрут к точке
+      или из точки, которая не лежит на проходимой земле карты, — обычно это ворота или порт поселения,
+      которые мод поставил вне проходимой области, или позиция со старой карты, которую карта 1.4 с
+      сушей и морем больше не покрывает. Движок такую точку не проверяет: читает за пределами
+      собственных данных карты, и игра закрывается без сообщения об ошибке. Crash Doctor 2.2.1.3 и
+      новее отвечает на такой запрос «маршрута нет», и игра продолжает работать.
+    zh: |
+      游戏在战役地图上自身的寻路过程中崩溃。有一条路线被请求通往或来自一个不在地图可通行地面上的
+      点——通常是某个模组把定居点的城门或港口放在了可通行区域之外，或者是来自旧地图、而 1.4 陆海地图
+      已不再覆盖的位置。引擎不检查这种点：它越界读取自己的地图数据，游戏直接关闭且没有错误信息。
+      Crash Doctor 2.2.1.3 及更高版本会把这类请求按“无路线”处理，游戏得以继续运行。
+    zht: |
+      遊戲在戰役地圖上自身的尋路過程中當機。有一條路線被請求通往或來自一個不在地圖可通行地面上的
+      點——通常是某個模組把定居點的城門或港口放在了可通行區域之外，或者是來自舊地圖、而 1.4 陸海地圖
+      已不再涵蓋的位置。引擎不檢查這種點：它越界讀取自己的地圖資料，遊戲直接關閉且沒有錯誤訊息。
+      Crash Doctor 2.2.1.3 及更新版本會把這類請求按「無路線」處理，遊戲得以繼續執行。
+    tr: |
+      Oyun, sefer haritasındaki kendi rota bulma işlemi sırasında çöktü. Haritanın yürünebilir zemininde
+      olmayan bir noktaya ya da o noktadan rota istendi — genellikle bir modun yürünebilir alanın dışına
+      koyduğu bir yerleşim kapısı veya limanı ya da 1.4'ün kara/deniz haritasının artık kapsamadığı eski
+      bir haritadan kalma bir konum. Motor böyle bir noktayı kontrol etmez: kendi harita verisinin dışını
+      okur ve oyun hata mesajı olmadan kapanır. Crash Doctor 2.2.1.3 ve sonrası böyle bir isteği "rota
+      yok" olarak yanıtlar, böylece oyun çalışmaya devam eder.
+    fr: |
+      Le jeu a planté dans son propre calcul d'itinéraire sur la carte de campagne. Un itinéraire a été
+      demandé vers ou depuis un point qui ne se trouve pas sur le terrain praticable de la carte —
+      généralement la porte ou le port d'une colonie qu'un mod a placé hors de la zone praticable, ou une
+      position issue d'une ancienne carte que la carte terre/mer de la 1.4 ne couvre plus. Le moteur ne
+      vérifie pas un tel point : il lit au-delà de ses propres données de carte et le jeu se ferme sans
+      message d'erreur. Crash Doctor 2.2.1.3 et suivants répondent à une telle demande par « aucun
+      itinéraire », et le jeu continue de tourner.
+  fix:
+    en:
+      - "Update Crash Doctor to 2.2.1.3 or later and keep the \"Off-map route crash guard\" on (Crash Fixes tab) — the game then keeps running instead of closing."
+      - "If a mod adds or moves settlements (new kingdoms, map changes), test without it in a NEW campaign: a gate or port placed off the walkable ground is the usual source."
+      - "Do NOT reinstall the game, drivers or shaders for this crash — the faulting step is the game's route-finding, not the graphics."
+    ru:
+      - "Обнови Crash Doctor до 2.2.1.3 или новее и держи включённой «Защиту от вылета при маршруте за пределы карты» (вкладка «Фиксы крашей») — тогда игра продолжит работать, а не закроется."
+      - "Если какой-то мод добавляет или двигает поселения (новые королевства, изменения карты) — проверь без него в НОВОЙ кампании: ворота или порт вне проходимой земли — обычный источник."
+      - "НЕ переустанавливай игру, драйверы и шейдеры из-за этого вылета — упал поиск маршрута, а не графика."
+    zh:
+      - "将 Crash Doctor 更新到 2.2.1.3 或更高版本，并保持“地图外路线崩溃防护”开启（崩溃修复标签页）——游戏会继续运行而不是关闭。"
+      - "如果某个模组会添加或移动定居点（新王国、地图改动），请在新战役中不带它测试：放在不可通行地面上的城门或港口是常见来源。"
+      - "不要为此崩溃重装游戏、驱动或着色器——出错的是游戏的寻路，而不是图形。"
+    zht:
+      - "將 Crash Doctor 更新到 2.2.1.3 或更新版本，並保持「地圖外路線崩潰防護」開啟（崩潰修復分頁）——遊戲會繼續執行而不是關閉。"
+      - "如果某個模組會新增或移動定居點（新王國、地圖改動），請在新戰役中不帶它測試：放在不可通行地面上的城門或港口是常見來源。"
+      - "不要為此當機重裝遊戲、驅動程式或著色器——出錯的是遊戲的尋路，而不是圖形。"
+    tr:
+      - "Crash Doctor'ı 2.2.1.3 veya sonrasına güncelle ve \"Harita dışı rota çökme koruması\"nı açık tut (Çökme Düzeltmeleri sekmesi) — oyun kapanmak yerine çalışmaya devam eder."
+      - "Yerleşim ekleyen veya taşıyan bir mod varsa (yeni krallıklar, harita değişiklikleri) onu YENİ bir seferde kapatarak dene: yürünebilir zeminin dışına konmuş bir kapı veya liman genellikle kaynaktır."
+      - "Bu çökme için oyunu, sürücüleri ya da gölgelendiricileri yeniden KURMA — hata veren adım grafik değil, oyunun rota bulmasıdır."
+    fr:
+      - "Mettez Crash Doctor à jour en 2.2.1.3 ou plus et laissez activé « Anti-plantage : itinéraire hors de la carte » (onglet Correctifs de plantage) — le jeu continue alors au lieu de se fermer."
+      - "Si un mod ajoute ou déplace des colonies (nouveaux royaumes, modifications de carte), testez sans lui dans une NOUVELLE campagne : une porte ou un port placé hors du terrain praticable en est la source habituelle."
+      - "NE réinstallez PAS le jeu, les pilotes ni les shaders pour ce plantage — c'est le calcul d'itinéraire du jeu qui a échoué, pas le graphisme."
+  match:
+    all:
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a731f96", offset: "0x4f8271" }
+
+# Mission sound tick, sound attached to the weapon in a fighter's hand. TaleWorlds.Native.dll function
+# 0x686450 on 1.4.8 (pdata 0x6866f1 is a chained fragment), called only from the mission sound/ambient tick
+# 0x5c37d0. It walks the sounds tied to agents and reads [[agent+0xad8]+0xef0] (the held weapon) twice in
+# one pass: at 0x68685a WITH a null check (that check is what enables the weapon-bone branch), at 0x686be5
+# again WITHOUT one; the weapon was gone in between, so `mov rax,[rcx+0xf8]` reads at 0xf8. The 42-byte
+# unchecked block is byte-identical on every archived branch from 1.3.15 to 1.5.6 (not on 1.2.10); the
+# faulting instruction is block start + 0x1c. No guard: there is no managed entry to patch.
+- id: native.held_weapon_sound_vanished
+  category: engine
+  severity: critical
+  confidence: high
+  evidence_source: "Client bundle 2026-10-13 (Crash Doctor 2.2.0.4, Bannerlord 1.4.8 + NavalDLC, 41 mods): 0xC0000005 at TaleWorlds.Native.dll+0x686c01, read at 0xf8, twice in the same field battle (battle_terrain_012). Disassembled against the archived 1.4.8 TaleWorlds.Native.dll (PE stamp 0x6a731f96): the function starting at 0x686450, called only from the mission sound tick 0x5c37d0, loads [[agent+0xad8]+0xef0] with a null check at 0x68685a and reloads it without one at 0x686be5; +0xef0 is the held weapon in other engine code (punch_weapon, psys_game_shield_break). The same unchecked block is byte-identical on 1.3.15, 1.4.5, 1.4.7, 1.4.8, 1.5.1, 1.5.2, 1.5.4, 1.5.5 and 1.5.6."
+  requires_sources: [minidump]
+  title:
+    en: "Battle crash - a sound was playing on a weapon that left the fighter's hand"
+    ru: "Вылет в бою — звук играл на оружии, которое пропало из руки бойца"
+    zh: "战斗崩溃——一个声音正在某件已离开战士手中的武器上播放"
+    zht: "戰鬥當機——一個聲音正在某件已離開戰士手中的武器上播放"
+    tr: "Savaş çökmesi - savaşçının elinden çıkan bir silah üzerinde ses çalıyordu"
+    fr: "Plantage en bataille - un son était joué sur une arme qui a quitté la main du combattant"
+  description:
+    en: |
+      The game crashed inside its own battle sound update. A sound was attached to the weapon a
+      fighter was holding (a torch, a banner, a weapon being swung), and in the same frame that weapon
+      left the fighter's hand. The engine checks the weapon once, then reads it again without checking
+      and finds it gone, so the game closes without an error message. This is a gap in the game engine
+      (the same code is in every version from 1.3 to 1.5); what triggers it is something that takes a
+      weapon out of a fighter's hand in the middle of a battle - most often a mod that swaps held items
+      during combat (torches, banners carried in hand, dismount or weapon-switch mods). Crash Doctor
+      cannot intercept this one: it happens in the engine's own machine code, not in game code a mod
+      can patch.
+    ru: |
+      Игра упала внутри собственного обновления звука в бою. Звук был привязан к оружию в руке бойца
+      (факел, знамя, оружие в замахе), и в том же кадре это оружие пропало из руки. Движок проверяет
+      оружие один раз, потом читает его ещё раз уже без проверки и не находит, поэтому игра закрывается
+      без сообщения об ошибке. Это недосмотр движка игры (тот же код есть во всех версиях от 1.3 до 1.5);
+      запускает его то, что забирает оружие из руки бойца посреди боя, — чаще всего мод, который меняет
+      предметы в руках во время битвы (факелы, знамёна в руке, моды на спешивание или смену оружия).
+      Перехватить этот вылет Crash Doctor не может: он происходит в машинном коде движка, а не в коде
+      игры, который мод может пропатчить.
+    zh: |
+      游戏在战斗中自身的声音更新过程中崩溃。某个声音附着在战士手持的武器上（火把、旗帜、正在挥动的
+      武器），而就在同一帧里这件武器离开了战士的手。引擎先检查一次武器，随后不经检查再次读取，发现它
+      已经不在，游戏因此直接关闭且没有错误信息。这是游戏引擎的疏漏（1.3 到 1.5 的所有版本中都有同样的
+      代码）；触发它的是在战斗中途把武器从战士手中拿走的东西——最常见的是在战斗中替换手持物品的模组
+      （火把、手持旗帜、下马或换武器类模组）。Crash Doctor 无法拦截这个崩溃：它发生在引擎自身的机器码
+      中，而不是模组可以修补的游戏代码里。
+    zht: |
+      遊戲在戰鬥中自身的聲音更新過程中當機。某個聲音附著在戰士手持的武器上（火把、旗幟、正在揮動的
+      武器），而就在同一幀裡這件武器離開了戰士的手。引擎先檢查一次武器，隨後不經檢查再次讀取，發現它
+      已經不在，遊戲因此直接關閉且沒有錯誤訊息。這是遊戲引擎的疏漏（1.3 到 1.5 的所有版本中都有同樣的
+      程式碼）；觸發它的是在戰鬥中途把武器從戰士手中拿走的東西——最常見的是在戰鬥中替換手持物品的模組
+      （火把、手持旗幟、下馬或換武器類模組）。Crash Doctor 無法攔截這個當機：它發生在引擎自身的機器碼
+      中，而不是模組可以修補的遊戲程式碼裡。
+    tr: |
+      Oyun, savaştaki kendi ses güncellemesi sırasında çöktü. Bir ses, bir savaşçının elinde tuttuğu
+      silaha (meşale, sancak, savrulan bir silah) bağlıydı ve aynı karede o silah savaşçının elinden
+      çıktı. Motor silahı bir kez kontrol ediyor, sonra kontrol etmeden yeniden okuyor ve onu bulamıyor;
+      bu yüzden oyun hata mesajı olmadan kapanıyor. Bu, oyun motorundaki bir açık (aynı kod 1.3'ten 1.5'e
+      kadar her sürümde var); onu tetikleyen, savaşın ortasında bir savaşçının elinden silahı alan bir
+      şeydir - çoğunlukla savaş sırasında eldeki eşyaları değiştiren bir mod (meşaleler, elde taşınan
+      sancaklar, attan inme veya silah değiştirme modları). Crash Doctor bu çökmeyi engelleyemez: modun
+      yamalayabileceği oyun kodunda değil, motorun kendi makine kodunda oluyor.
+    fr: |
+      Le jeu a planté dans sa propre mise à jour du son en bataille. Un son était attaché à l'arme que
+      tenait un combattant (une torche, une bannière, une arme en plein coup), et dans la même image
+      cette arme a quitté sa main. Le moteur vérifie l'arme une fois, puis la relit sans vérifier et ne
+      la trouve plus, si bien que le jeu se ferme sans message d'erreur. C'est une faille du moteur du jeu
+      (le même code se trouve dans toutes les versions de 1.3 à 1.5) ; ce qui la déclenche, c'est quelque
+      chose qui retire une arme de la main d'un combattant en pleine bataille - le plus souvent un mod qui
+      change les objets tenus en main pendant le combat (torches, bannières portées en main, mods de
+      démontage ou de changement d'arme). Crash Doctor ne peut pas intercepter ce plantage : il se produit
+      dans le code machine du moteur, pas dans le code du jeu qu'un mod peut patcher.
+  fix:
+    en:
+      - "If you use mods that change what fighters hold during battle (torches, banners carried in hand, dismounting, weapon switching), disable ONE of them, replay the same battle, and repeat until the crash stops - then report it to that mod's author with this card."
+      - "If one battle keeps crashing at the same moment, load the save from before it and let the battle auto-resolve (send troops) to get past it."
+      - "Do NOT reinstall the game, drivers or shaders for this crash - the faulting step is the engine's battle sound code."
+    ru:
+      - "Если у тебя есть моды, которые меняют то, что бойцы держат в руках во время боя (факелы, знамёна в руке, спешивание, смена оружия), отключи ОДИН из них, переиграй ту же битву и повторяй, пока вылет не пропадёт, — потом сообщи автору этого мода с этой карточкой."
+      - "Если одна и та же битва падает в один и тот же момент, загрузи сохранение до неё и проведи битву автоматически (отправить войска), чтобы пройти её."
+      - "НЕ переустанавливай игру, драйверы и шейдеры из-за этого вылета — упал код звука в бою внутри движка."
+    zh:
+      - "如果你使用了会在战斗中改变战士手持物品的模组（火把、手持旗帜、下马、换武器），每次停用其中一个，重打同一场战斗，直到崩溃消失——然后带上这张卡片向该模组作者回报。"
+      - "如果同一场战斗总在同一时刻崩溃，请读取它之前的存档，让这场战斗自动结算（派遣部队）来跳过它。"
+      - "不要为此崩溃重装游戏、驱动或着色器——出错的是引擎的战斗声音代码。"
+    zht:
+      - "如果你使用了會在戰鬥中改變戰士手持物品的模組（火把、手持旗幟、下馬、換武器），每次停用其中一個，重打同一場戰鬥，直到當機消失——然後帶上這張卡片向該模組作者回報。"
+      - "如果同一場戰鬥總在同一時刻當機，請讀取它之前的存檔，讓這場戰鬥自動結算（派遣部隊）來跳過它。"
+      - "不要為此當機重裝遊戲、驅動程式或著色器——出錯的是引擎的戰鬥聲音程式碼。"
+    tr:
+      - "Savaş sırasında savaşçıların elinde tuttuklarını değiştiren modlar kullanıyorsan (meşaleler, elde taşınan sancaklar, attan inme, silah değiştirme), bunlardan BİRİNİ kapat, aynı savaşı tekrar oyna ve çökme gidene kadar tekrarla - sonra bu kartla o modun yazarına bildir."
+      - "Aynı savaş hep aynı anda çöküyorsa, ondan önceki kaydı yükle ve savaşı otomatik çözdür (asker gönder) ki geçebilesin."
+      - "Bu çökme için oyunu, sürücüleri ya da gölgelendiricileri yeniden KURMA - hata veren adım motorun savaş ses kodudur."
+    fr:
+      - "Si vous utilisez des mods qui changent ce que les combattants tiennent en main pendant la bataille (torches, bannières portées en main, démontage, changement d'arme), désactivez-en UN, rejouez la même bataille et recommencez jusqu'à ce que le plantage disparaisse - puis signalez-le à l'auteur de ce mod avec cette carte."
+      - "Si une même bataille plante toujours au même moment, chargez la sauvegarde d'avant et laissez la bataille se résoudre automatiquement (envoyer les troupes) pour la passer."
+      - "NE réinstallez PAS le jeu, les pilotes ni les shaders pour ce plantage - c'est le code son de bataille du moteur qui a échoué."
+  match:
+    any:
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x69a56134", offset: "0x67dd21" }   # 1.3.15
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a10480c", offset: "0x683c81" }   # 1.4.5
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a4f82ea", offset: "0x683db1" }   # 1.4.7
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a731f96", offset: "0x686c01" }   # 1.4.8
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a883cf7", offset: "0x669921" }   # 1.5.1
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a969c17", offset: "0x66a871" }   # 1.5.2
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6abe45e7", offset: "0x6729d1" }   # 1.5.4
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ac88eb2", offset: "0x672f01" }   # 1.5.5
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ae08b96", offset: "0x673681" }   # 1.5.6
+
+# Ground height + normal asked of a scene that has NO terrain. Engine callback 973
+# (enm_IMono_Scene_get_terrain_height_and_normal = managed Scene.GetTerrainHeightAndNormal) loads
+# scene->terrain ([rcx+0x2bf0]) and reads [terrain+0x68] with no null check; its sibling GetTerrainHeight
+# (callback 972) tests the same pointer and returns 0, and Scene.HasTerrainHeightmap (callback 993) is exactly
+# `cmp [rcx+0x2bf0],0`. Identical bytes on every archived branch 1.3.15 .. 1.5.6 (not 1.2.10); each pair below
+# was verified to point at `cmp byte ptr [rbx+0x68],0` right after `mov rbx,[rcx+0x2bf0]`.
+# Guarded by SceneTerrainMissingSafetyPatch (2.2.2.4).
+- id: native.scene_terrain_missing
+  category: engine
+  severity: critical
+  confidence: high
+  evidence_source: "Client report 2026-10-24 (RickLauncher 2.4.8.2, Crash Doctor 2.2.0.4, Bannerlord 1.5.5 + NavalDLC, 64 mods incl. ROT 8.2.0.3): 0xC0000005 at TaleWorlds.Native.dll+0x4c98e7, 20 crashes at the same address since 2026-10-19, always on returning to the campaign map after a battle. Disassembled against the archived 1.5.5 TaleWorlds.Native.dll (PE stamp 0x6ac88eb2): the function 0x4c98c0 is registered as callback 0x3cd = enm_IMono_Scene_get_terrain_height_and_normal; `mov rbx,[rcx+0x2bf0]` then `cmp byte ptr [rbx+0x68],0` with no null test, while get_terrain_height (0x4c4da0) tests rbx and returns 0, and has_terrain_heightmap (0x4c4ec0) is `cmp qword ptr [rcx+0x2bf0],0; setne al`. TaleWorlds' NavalMobilePartyVisualManager.OnTick returns early on !MapScene.HasTerrainHeightmap; MapTracksVisualManager.CalculateTrackFrame and mods do not."
+  requires_sources: [minidump]
+  title:
+    en: "Crash on returning to the map - the game asked for the ground height on a scene with no ground loaded"
+    ru: "Вылет при возврате на карту — игра запросила высоту земли у сцены, где земля не загружена"
+    zh: "返回地图时崩溃——游戏在一个尚未加载地面的场景上查询地面高度"
+    zht: "返回地圖時當機——遊戲在一個尚未載入地面的場景上查詢地面高度"
+    tr: "Haritaya dönerken çökme — oyun, zemini yüklenmemiş bir sahnede zemin yüksekliğini sordu"
+    fr: "Plantage au retour sur la carte - le jeu a demandé la hauteur du sol d'une scène sans sol chargé"
+  description:
+    en: |
+      This is not your graphics card, driver or shaders. The game asked a scene for the height and slope of
+      the ground at some point, but that scene had no ground (terrain) loaded at that moment. The engine
+      checks for that in its other ground queries, but not in this one: it reads through the missing terrain
+      and the game closes without an error message, always at the same spot. The game's own naval map code
+      waits for the terrain before asking; other code - the map's party tracks, or a mod that places things
+      on the map - may ask too early, typically right as the campaign map comes back after a battle.
+      Crash Doctor 2.2.2.4 and later answer such a question with "flat ground" instead and write down which
+      code asked, so the game keeps running.
+    ru: |
+      Это не видеокарта, не драйвер и не шейдеры. Игра спросила у сцены высоту и наклон земли в какой-то
+      точке, но у этой сцены в тот момент не было загружено земли (рельефа). В других запросах о земле движок
+      это проверяет, а в этом — нет: читает через отсутствующий рельеф, и игра закрывается без сообщения об
+      ошибке, всегда в одном и том же месте. Собственный код морской карты игры ждёт рельефа, прежде чем
+      спрашивать; другой код — следы отрядов на карте или мод, который что-то ставит на карту, — может спросить
+      слишком рано, обычно как раз когда после боя возвращается карта кампании. Crash Doctor 2.2.2.4 и новее
+      отвечает на такой запрос «ровная земля» и записывает, какой код спросил, — игра продолжает работать.
+    zh: |
+      这不是显卡、驱动或着色器的问题。游戏向一个场景查询某点地面的高度和坡度，但该场景当时没有加载地面（地形）。
+      引擎在其他地面查询中会检查这一点，但这一个没有：它通过缺失的地形读取数据，游戏在同一位置直接关闭且没有
+      错误信息。游戏自身的海上地图代码会等地形就绪后再查询；其他代码——地图上的队伍足迹，或在地图上放置东西的
+      模组——可能查询得太早，通常正是战斗结束后返回战役地图的时刻。Crash Doctor 2.2.2.4 及更高版本会对这类查询
+      回答“平地”，并记录是哪段代码发起的查询，游戏得以继续运行。
+    zht: |
+      這不是顯示卡、驅動程式或著色器的問題。遊戲向一個場景查詢某點地面的高度和坡度，但該場景當時沒有載入地面
+      （地形）。引擎在其他地面查詢中會檢查這一點，但這一個沒有：它透過缺失的地形讀取資料，遊戲在同一位置直接
+      關閉且沒有錯誤訊息。遊戲自身的海上地圖程式碼會等地形就緒後再查詢；其他程式碼——地圖上的隊伍足跡，或在地圖上
+      放置東西的模組——可能查詢得太早，通常正是戰鬥結束後返回戰役地圖的時刻。Crash Doctor 2.2.2.4 及更新版本會
+      對這類查詢回答「平地」，並記錄是哪段程式碼發起的查詢，遊戲得以繼續執行。
+    tr: |
+      Bu ekran kartın, sürücün ya da gölgelendiricilerin değil. Oyun bir sahneye bir noktadaki zeminin
+      yüksekliğini ve eğimini sordu, ancak o sahnede o anda yüklü zemin (arazi) yoktu. Motor diğer zemin
+      sorgularında bunu kontrol eder, bunda etmez: eksik arazinin içinden okur ve oyun hata mesajı olmadan,
+      her seferinde aynı yerde kapanır. Oyunun kendi deniz haritası kodu sormadan önce araziyi bekler; diğer
+      kodlar - haritadaki grup izleri ya da haritaya bir şey yerleştiren bir mod - çok erken sorabilir, genellikle
+      tam da savaştan sonra sefer haritası geri gelirken. Crash Doctor 2.2.2.4 ve sonrası böyle bir soruyu
+      "düz zemin" diye yanıtlar ve hangi kodun sorduğunu kaydeder; oyun çalışmaya devam eder.
+    fr: |
+      Ce n'est ni votre carte graphique, ni le pilote, ni les shaders. Le jeu a demandé à une scène la hauteur
+      et la pente du sol en un point, mais cette scène n'avait à ce moment aucun sol (terrain) chargé. Le moteur
+      le vérifie dans ses autres requêtes sur le sol, mais pas dans celle-ci : il lit à travers le terrain absent
+      et le jeu se ferme sans message d'erreur, toujours au même endroit. Le code de la carte navale du jeu
+      attend le terrain avant de demander ; d'autres codes - les traces des groupes sur la carte, ou un mod qui
+      place des éléments sur la carte - peuvent demander trop tôt, typiquement au moment où la carte de campagne
+      revient après une bataille. Crash Doctor 2.2.2.4 et suivants répondent alors « sol plat » et notent quel
+      code a posé la question, et le jeu continue de tourner.
+  fix:
+    en:
+      - "Update Crash Doctor to 2.2.2.4 or later and keep the \"Missing-terrain crash guard\" on (Crash Fixes tab) — the game then keeps running instead of closing. Your save is fine."
+      - "After the next battle, send crashdoctor.log (Modules\\CrashDoctor): the line \"[CD SceneTerrain]\" names the code that asked, and the mod behind it if there is one."
+      - "Do NOT reinstall the game, drivers or shaders for this crash — the faulting step is a ground query, not the graphics."
+    ru:
+      - "Обнови Crash Doctor до 2.2.2.4 или новее и держи включённой «Защиту от вылета при отсутствующем рельефе» (вкладка «Фиксы крашей») — тогда игра продолжит работать, а не закроется. Сейв в порядке."
+      - "После следующего боя пришли crashdoctor.log (Modules\\CrashDoctor): строка «[CD SceneTerrain]» называет код, который спросил, и мод за ним, если он есть."
+      - "НЕ переустанавливай игру, драйверы и шейдеры из-за этого вылета — упал запрос о земле, а не графика."
+    zh:
+      - "将 Crash Doctor 更新到 2.2.2.4 或更高版本，并保持“地形缺失崩溃防护”开启（崩溃修复标签页）——游戏会继续运行而不是关闭。你的存档没有问题。"
+      - "下一场战斗后，请发送 crashdoctor.log（Modules\\CrashDoctor）：其中“[CD SceneTerrain]”一行会指出发起查询的代码，以及背后的模组（如果有）。"
+      - "不要为此崩溃重装游戏、驱动或着色器——出错的是地面查询，而不是图形。"
+    zht:
+      - "將 Crash Doctor 更新到 2.2.2.4 或更新版本，並保持「地形缺失崩潰防護」開啟（崩潰修復分頁）——遊戲會繼續執行而不是關閉。你的存檔沒有問題。"
+      - "下一場戰鬥後，請傳送 crashdoctor.log（Modules\\CrashDoctor）：其中「[CD SceneTerrain]」一行會指出發起查詢的程式碼，以及背後的模組（如果有）。"
+      - "不要為此當機重裝遊戲、驅動程式或著色器——出錯的是地面查詢，而不是圖形。"
+    tr:
+      - "Crash Doctor'ı 2.2.2.4 veya sonrasına güncelle ve \"Eksik arazi çökme koruması\"nı açık tut (Çökme Düzeltmeleri sekmesi) — oyun kapanmak yerine çalışmaya devam eder. Kaydın sağlam."
+      - "Bir sonraki savaştan sonra crashdoctor.log gönder (Modules\\CrashDoctor): \"[CD SceneTerrain]\" satırı soruyu soran kodu ve varsa arkasındaki modu söyler."
+      - "Bu çökme için oyunu, sürücüleri ya da gölgelendiricileri yeniden KURMA — hata veren adım grafik değil, bir zemin sorgusudur."
+    fr:
+      - "Mettez Crash Doctor à jour en 2.2.2.4 ou plus et laissez activé « Anti-plantage : terrain absent » (onglet Correctifs de plantage) — le jeu continue alors au lieu de se fermer. Votre sauvegarde est intacte."
+      - "Après la prochaine bataille, envoyez crashdoctor.log (Modules\\CrashDoctor) : la ligne « [CD SceneTerrain] » nomme le code qui a posé la question, et le mod derrière s'il y en a un."
+      - "NE réinstallez PAS le jeu, les pilotes ni les shaders pour ce plantage — c'est une requête sur le sol qui a échoué, pas le graphisme."
+  match:
+    any:
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x69a56134", offset: "0x4d8cd7" }   # 1.3.15
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a10480c", offset: "0x4dc367" }   # 1.4.5
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a4f82ea", offset: "0x4dc497" }   # 1.4.7
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a731f96", offset: "0x4df1b7" }   # 1.4.8
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a883cf7", offset: "0x4c2087" }   # 1.5.1
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6a969c17", offset: "0x4c2d97" }   # 1.5.2
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6abe45e7", offset: "0x4c93c7" }   # 1.5.4
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ac88eb2", offset: "0x4c98e7" }   # 1.5.5
+      - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ae08b96", offset: "0x4ca067" }   # 1.5.6
