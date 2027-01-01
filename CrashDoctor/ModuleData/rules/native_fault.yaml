@@ -614,3 +614,62 @@
       - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6abe45e7", offset: "0x4c93c7" }   # 1.5.4
       - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ac88eb2", offset: "0x4c98e7" }   # 1.5.5
       - native_fault: { module: "TaleWorlds.Native.dll", module_stamp: "0x6ae08b96", offset: "0x4ca067" }   # 1.5.6
+
+- id: native.shader_cache_write_crash
+  category: engine
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash 2026-12-12 (Bannerlord 1.4.8, LT_EE1259 + RBM, Crash Doctor 2.3.0.1): 0xC0000409 in ucrtbase.dll, stack TaleWorlds.Native.dll+0x1f7627 = the return address of an fwrite whose FILE* was never checked (shader-cache writer 0x1f7470; the neighbouring branch does check). Five sessions out of six ended on the first campaign-map tick, all six logged 'Could not write shader mapping file.'. Same byte pattern located in all archived builds 1.3.15 - 1.5.7; absent from 1.2.10."
+  requires_sources: [minidump, log_line]
+  title:
+    en: "The game could not save a shader and closed - its shader cache folder refuses writes"
+    ru: "Игра не смогла сохранить шейдер и закрылась — папка кэша шейдеров не принимает запись"
+    zh: "游戏无法保存着色器而关闭——着色器缓存文件夹拒绝写入"
+    zht: "遊戲無法儲存著色器而關閉——著色器快取資料夾拒絕寫入"
+    tr: "Oyun bir gölgelendiriciyi kaydedemedi ve kapandı - gölgelendirici önbellek klasörü yazmaya izin vermiyor"
+    fr: "Le jeu n'a pas pu enregistrer un shader et s'est fermé - le dossier du cache de shaders refuse l'écriture"
+  description:
+    en: "This is not your mods, your graphics card or your driver. The game had just compiled a shader and tried to save it in C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders, but Windows did not let it open the file. The engine does not check for that and closes at once. A mod with its own map only makes it happen sooner: its ground needs shaders that are not in the game's ready-made cache."
+    ru: "Дело не в модах, не в видеокарте и не в драйвере. Игра только что собрала шейдер и хотела сохранить его в C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders, но Windows не дала открыть файл. Движок этого не проверяет и сразу закрывается. Мод со своей картой лишь ускоряет вылет: его рельефу нужны шейдеры, которых нет в готовом кэше игры."
+    zh: "问题不在模组、显卡或驱动。游戏刚编译完一个着色器，想把它保存到 C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders，但 Windows 不允许打开该文件。引擎没有检查这种情况，于是立即关闭。自带地图的模组只是让它更早发生：其地形需要游戏现成缓存中没有的着色器。"
+    zht: "問題不在模組、顯示卡或驅動程式。遊戲剛編譯完一個著色器，想把它儲存到 C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders，但 Windows 不允許開啟該檔案。引擎沒有檢查這種情況，於是立即關閉。自帶地圖的模組只是讓它更早發生：其地形需要遊戲現成快取中沒有的著色器。"
+    tr: "Sorun modlarında, ekran kartında ya da sürücünde değil. Oyun bir gölgelendiriciyi yeni derlemişti ve C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders içine kaydetmek istedi, ama Windows dosyayı açmasına izin vermedi. Motor bunu denetlemez ve hemen kapanır. Kendi haritası olan bir mod bunu yalnızca daha erken ortaya çıkarır: arazisi, oyunun hazır önbelleğinde olmayan gölgelendiricilere ihtiyaç duyar."
+    fr: "Ce ne sont ni vos mods, ni votre carte graphique, ni le pilote. Le jeu venait de compiler un shader et voulait l'enregistrer dans C:\\ProgramData\\Mount and Blade II Bannerlord\\Shaders, mais Windows ne l'a pas laissé ouvrir le fichier. Le moteur ne vérifie pas ce cas et se ferme aussitôt. Un mod avec sa propre carte ne fait que l'avancer : son terrain a besoin de shaders absents du cache fourni avec le jeu."
+  fix:
+    en:
+      - "Close the game, open C:\\ProgramData\\Mount and Blade II Bannerlord and rename the Shaders folder to Shaders_old. The game will create a new one; the first load may take longer."
+      - "If it happens again, allow Bannerlord in your antivirus and in Windows \"Controlled folder access\", and check that the disk is not full."
+      - "Do NOT delete shader files inside the game folder or inside Modules, and do not remove your mods for this crash."
+    ru:
+      - "Закрой игру, открой C:\\ProgramData\\Mount and Blade II Bannerlord и переименуй папку Shaders в Shaders_old. Новую игра создаст сама; первая загрузка может быть дольше."
+      - "Если вылет повторится, разреши Bannerlord в антивирусе и в «Контролируемом доступе к папкам» Windows и проверь, что на диске есть место."
+      - "НЕ удаляй файлы шейдеров в папке игры и в Modules и не отключай моды из-за этого вылета."
+    zh:
+      - "关闭游戏，打开 C:\\ProgramData\\Mount and Blade II Bannerlord，把 Shaders 文件夹重命名为 Shaders_old。游戏会创建新的文件夹；首次加载可能较慢。"
+      - "如果再次发生，请在杀毒软件和 Windows 的“受控文件夹访问”中允许 Bannerlord，并确认磁盘未满。"
+      - "不要为此崩溃删除游戏文件夹或 Modules 中的着色器文件，也不要移除模组。"
+    zht:
+      - "關閉遊戲，開啟 C:\\ProgramData\\Mount and Blade II Bannerlord，把 Shaders 資料夾重新命名為 Shaders_old。遊戲會建立新的資料夾；首次載入可能較慢。"
+      - "如果再次發生，請在防毒軟體和 Windows 的「受控資料夾存取權」中允許 Bannerlord，並確認磁碟未滿。"
+      - "不要為此當機刪除遊戲資料夾或 Modules 中的著色器檔案，也不要移除模組。"
+    tr:
+      - "Oyunu kapat, C:\\ProgramData\\Mount and Blade II Bannerlord klasörünü aç ve Shaders klasörünün adını Shaders_old yap. Oyun yenisini oluşturur; ilk yükleme daha uzun sürebilir."
+      - "Yeniden olursa antivirüste ve Windows \"Denetimli klasör erişimi\" ayarında Bannerlord'a izin ver ve diskin dolu olmadığını kontrol et."
+      - "Bu çökme için oyun klasöründeki ya da Modules içindeki gölgelendirici dosyalarını SİLME ve modlarını kaldırma."
+    fr:
+      - "Fermez le jeu, ouvrez C:\\ProgramData\\Mount and Blade II Bannerlord et renommez le dossier Shaders en Shaders_old. Le jeu en créera un nouveau ; le premier chargement peut être plus long."
+      - "Si cela se reproduit, autorisez Bannerlord dans votre antivirus et dans l'« Accès contrôlé aux dossiers » de Windows, et vérifiez que le disque n'est pas plein."
+      - "NE supprimez PAS les fichiers de shaders du dossier du jeu ou de Modules, et ne retirez pas vos mods pour ce plantage."
+  match:
+    all:
+      - log_line: { contains: "Could not write shader" }
+      - any:
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1f5877" }   # 1.3.15
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1f6237" }   # 1.4.5
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1f6267" }   # 1.4.7
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1f7627" }   # 1.4.8
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1d9497" }   # 1.5.1
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1da0f7" }   # 1.5.2
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1da8c7" }   # 1.5.4
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1dadc7" }   # 1.5.5 / 1.5.6
+          - native_fault: { code: "0xC0000409", module: "ucrtbase.dll", stack_frame: "TaleWorlds.Native.dll+0x1dace7" }   # 1.5.7

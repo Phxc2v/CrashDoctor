@@ -1470,6 +1470,37 @@
                                   </Children>
                                 </Widget>
 
+                                <!-- ===== CARD 4: Hide prevention messages ===== (Harmony-module-only) -->
+                                <Widget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="1100" SuggestedHeight="140"
+                                        HorizontalAlignment="Center" MarginBottom="14" IsVisible="@ShowHarmonyFeatures"
+                                        Sprite="StdAssets\Popup\canvas">
+                                  <Children>
+                                    <Widget WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                            Sprite="frame_9" ExtendLeft="14" ExtendTop="14" ExtendRight="14" ExtendBottom="14"
+                                            IsEnabled="false" />
+                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="700" SuggestedHeight="30"
+                                                HorizontalAlignment="Left" VerticalAlignment="Top" MarginLeft="28" MarginTop="14"
+                                                Brush.FontSize="20" Brush.FontColor="#F4E1C4FF"
+                                                Brush.TextHorizontalAlignment="Left"
+                                                Text="@LabelCardHideToasts" />
+                                    <ButtonWidget DoNotPassEventsToChildren="true" Command.Click="ExecuteToggleHideToasts"
+                                                  Brush="Popup.Done.Button"
+                                                  WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="140" SuggestedHeight="62"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Top" MarginTop="6" MarginRight="24">
+                                      <Children>
+                                        <TextWidget DoNotAcceptEvents="true"
+                                                    WidthSizePolicy="StretchToParent" HeightSizePolicy="StretchToParent"
+                                                    Brush="Popup.Button.Text" Brush.FontSize="17" Brush.TextHorizontalAlignment="Center"
+                                                    Text="@HideToastsToggleLabel" />
+                                      </Children>
+                                    </ButtonWidget>
+                                    <TextWidget WidthSizePolicy="Fixed" HeightSizePolicy="Fixed" SuggestedWidth="820" SuggestedHeight="80"
+                                                HorizontalAlignment="Left" VerticalAlignment="Bottom" MarginLeft="28" MarginBottom="12" MarginRight="220"
+                                                Brush.FontSize="14" Brush.FontColor="#C8B898CC"
+                                                Brush.TextHorizontalAlignment="Left" Text="@HintHideToasts" />
+                                  </Children>
+                                </Widget>
+
                                 <!-- (Removed 2026-06-03) The "NRE safety nets" master card moved to the
                                      dedicated "Crash Fixes" tab, which lists each fix (wage / food /
                                      mount / prisoners / ...) with its own on/off + status. Keeping a

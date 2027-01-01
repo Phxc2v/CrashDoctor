@@ -1,38 +1,42 @@
 Crash Doctor'u kullandığın için teşekkürler!
 
-KENDİ HATAMIZ, DÜZELTİLDİ
+KENDİ HATALARIMIZ, DÜZELTİLDİ
 
-• Bazı kurulumlarda Crash Doctor, oyun yeniden başlatılana kadar her savaşı kendisi bozuyordu: korumalarından biri sefer haritasında kuruluyor ve oyunun savaş emri türünü bozuyordu. Artık yalnızca savaşın içinde kuruluyor. Kayıtlar etkilenmedi.
+• Modlar sekmesi, oyunun yeni sürümü için yapılmış modları kırmızı gösteriyordu (1.5.7'de RBM ve Magnum Opus). Eski bir değerlendirme artık modun başka bir sürümüne uygulanmıyor.
 
-GÜVENLİK
+• Bannerlord 1.5.7'de şehirlere demircilik siparişi gelmiyordu ve günlük yüzlerce sahte "önlenen çökme" gösteriyordu. Siparişler geri geldi. Kayıtlar etkilenmedi.
 
-• Yönetici işlemleri artık komuta dönüştürülebilecek klasör adlarını veya dosyaları kabul etmiyor. Bağlantılar yalnızca web adreslerini açıyor. Mod veritabanı artık modun yanındaki bir dosyayla değiştirilemiyor.
+• Karakter oluşturma sırasındaki bir çökme önlenmiş sayılıyordu. Artık sayılmıyor ve gerçek nedeni log dosyasına yazılıyor.
+
+YENİLİKLER
+
+• Modlar sekmesi artık her modun çağrılarını çalışan oyunla karşılaştırıyor ve eksik olanları listeliyor.
+
+• Ayarlar sekmesinde yeni seçenek: "Önlenen çökme bildirimlerini gizle". Korumalar çalışmaya devam ediyor.
+
+• Harmony'nin "Parameter not found in method" hatası artık sade bir dille açıklanıyor.
+
+• Rapor, hangi modların oyunun kendi kodunu iptal edebileceğini gösteriyor.
+
+• Patchwarden modunun Safe Mode özelliği açıksa uyarı: bazı hataları Crash Doctor'dan gizliyor.
 
 YENİ ÇÖKME KORUMALARI
 
-• Kaldırılmış bir moddan gelen (kategorisiz) bir eşya şehre ulaştığında harita çökmesi: eşya onarılıyor.
+• Kategorisi olmayan bir eşya yüzünden yüklenmeyen kayıt.
 
-• Bir mod ölü bir kahramanı yerleşime taşıdığında harita çökmesi (LT Education).
+• Yoldaşlar arasındaki boş bir kayıt yüzünden köye, şehre veya kaleye girerken çökme.
 
-• Kayıttaki boş asker kopyaları yüzünden savaş çökmesi: yüklemeden sonra gerçek askerlerle değiştiriliyor, bir mod yeni kopya eklediğinde de durduruluyor.
+• Realm of Thrones: hikâye kuşatmasını yöneten lordun birliği olmadığında çökme.
 
-• Haritanın yürünebilir kısmı dışındaki bir noktaya yol arandığında harita çökmesi.
+• Bir mod takviye takımı eklediğinde savaş yüklenirken çökme (Reinforcement System ile Eastern Europe 1259).
 
-• Bir kahramanın sancak yuvasında silah olduğunda günlük harita çökmesi.
+• Oyunun shader klasörüne yazamadığı için kapanması: klasör açılışta denetleniyor ve ne yapılacağını anlatan bir uyarı çıkıyor.
 
-• Bir atölye türünün id'si olmadığında klan ekranı çökmesi.
+• Kayıt Bannerlord 1.5'e taşındıktan sonra harita çökmesi: kahraman bir birlikte görünüyor ama kendi birlik bağlantısı boş.
 
-• Bir köyün devriyesi olduğu için yüklenmeyen kayıt.
+• Okçular gerekli emir olmadan uçuruma gönderildiğinde savaş çökmesi (The Old Realms).
 
-• Savaştan sonra haritaya dönerken çökme: zemini olmayan bir sahneye zemin yüksekliği soruluyor.
-
-• Kervan koruması artık hiçbir yerleşimde bulunmayan bir tüccarı da kapsıyor.
-
-ÇÖKME TANISI
-
-• Yeni kartlar: savaş emri türü bozulduktan sonra her savaşın çökmesi; sesi çalarken silahın elden çıkması; War Sails gemi modelinin zaten kaldırılmış olması.
-
-• "Faster Ships'i kaldır" yalnızca Faster Ships yüklüyse, "bütünlük denetimi başarısız" kartı ise yalnızca modsuz oyunda gösteriliyor.
+• Bir modun yeniden hayata döndürdüğü ölü kahraman yüzünden günlük harita çökmesi.
 
 Crash Doctor'u tek bir kişi yapıyor ve bağışlarla yaşıyor. Sana bir savaşı ya da bir kaydı kurtardıysa, Bağış düğmesi penceresinin altında.
 

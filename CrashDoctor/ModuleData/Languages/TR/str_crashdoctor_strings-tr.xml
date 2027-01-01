@@ -98,6 +98,8 @@
     <string id="cd_hint_emergency_save" text="Oyun bir .NET hatasıyla çökmek üzereyken, Crash Doctor saatlerce ilerlemenizi kaybetmemeniz için son bir 'Farklı Kaydet' dener. 'CrashDoctor_Emergency_&lt;timestamp&gt;' adıyla kaydeder." />
     <string id="cd_hint_native_crash_log" text="Yerel bir çökme (erişim ihlali, yığın taşması, öbek bozulması) olduğunda crashdoctor.log dosyasına tek satırlık özet yazar. Çökmenin kendisi etkilenmez — TaleWorlds dökümü yine oluşur." />
     <string id="cd_hint_ui_error_patching" text="Seçilmiş bir arayüz yenileme yöntemleri listesini sarar (Ansiklopedi, Envanter, Birlik, Hanedan, Krallık, Görevler). YALNIZCA arayüzü kapsar — savaşlar, AI, günlük döngü, görev sahneleri korunmaz." />
+    <string id="cd_toggle_hide_toasts" text="Önlenen çökme bildirimlerini gizle" />
+    <string id="cd_hint_hide_toasts" text="Önlenen çökmeler ve atlanan hatalar hakkındaki ekran mesajlarını kapatır. Korumalar çalışmaya devam eder; her şey yine «Önlenen» sekmesine ve günlüğe yazılır." />
 
   </strings>
 </base>

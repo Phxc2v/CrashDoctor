@@ -1,38 +1,42 @@
 Merci d'utiliser Crash Doctor !
 
-NOTRE PROPRE BUG, CORRIGÉ
+NOS PROPRES BUGS, CORRIGÉS
 
-• Sur certaines configurations, Crash Doctor lui-même cassait chaque bataille jusqu'au redémarrage du jeu : l'une de ses protections s'installait sur la carte de campagne et endommageait le type d'ordres de bataille du jeu. Elle ne s'installe désormais qu'à l'intérieur d'une bataille. Les sauvegardes n'ont pas été touchées.
+• L'onglet Mods marquait en rouge des mods faits pour la nouvelle version du jeu (RBM et Magnum Opus sur 1.5.7). Un ancien verdict ne s'applique plus à une autre version du mod.
 
-SÉCURITÉ
+• Sur Bannerlord 1.5.7, les villes ne recevaient plus de commandes de forge et le journal affichait des centaines de faux « plantages évités ». Les commandes sont de retour. Les sauvegardes n'ont pas été touchées.
 
-• Les actions administrateur n'acceptent plus de noms de dossiers ni de fichiers qui pourraient devenir des commandes. Les liens n'ouvrent que des adresses web. La base de données des mods ne peut plus être remplacée par un fichier placé à côté du mod.
+• Un plantage pendant la création du personnage était compté comme évité. Ce n'est plus le cas, et sa vraie cause est écrite dans le journal technique.
+
+NOUVEAUTÉS
+
+• L'onglet Mods compare les appels de chaque mod avec le jeu lancé et indique ce qui manque.
+
+• Une option dans l'onglet des réglages : « Masquer les messages de plantages évités ». Les protections continuent de fonctionner.
+
+• L'erreur Harmony « Parameter not found in method » est maintenant expliquée simplement.
+
+• Le rapport montre quels mods peuvent annuler le code du jeu lui-même.
+
+• Un avertissement quand le Safe Mode du mod Patchwarden est activé : il cache certaines erreurs à Crash Doctor.
 
 NOUVELLES PROTECTIONS CONTRE LES PLANTAGES
 
-• Plantage sur la carte quand un objet d'un mod retiré (sans catégorie) arrive dans une ville : l'objet est réparé.
+• Sauvegarde qui ne se charge pas à cause d'un objet sans catégorie.
 
-• Plantage sur la carte quand un mod déplace un héros mort dans un lieu (LT Education).
+• Plantage à l'entrée d'un village, d'une ville ou d'un château à cause d'une entrée vide parmi vos compagnons.
 
-• Plantage en bataille dû à des copies vides de troupes dans une sauvegarde : remplacées par les vraies troupes après le chargement, et les nouvelles copies sont arrêtées quand un mod les ajoute.
+• Realm of Thrones : plantage quand le seigneur qui mène un siège scénarisé n'a pas de groupe.
 
-• Plantage sur la carte quand un chemin est cherché vers un point hors de la zone praticable.
+• Plantage au chargement d'une bataille quand un mod ajoute une équipe de renforts (Reinforcement System avec Eastern Europe 1259).
 
-• Plantage quotidien sur la carte quand un héros porte une arme dans l'emplacement de bannière.
+• Le jeu se ferme parce qu'il ne peut pas écrire dans son dossier de shaders : le dossier est vérifié au démarrage, et un avertissement indique quoi faire.
 
-• Plantage de l'écran du clan quand un type d'atelier n'a pas d'identifiant.
+• Plantage sur la carte après le passage d'une sauvegarde à Bannerlord 1.5 : un héros figure dans un groupe, mais son propre lien vers ce groupe est vide.
 
-• Sauvegarde qui ne se charge pas parce qu'un village possède une patrouille.
+• Plantage en bataille quand des archers sont envoyés sur une falaise sans l'ordre correspondant (The Old Realms).
 
-• Plantage au retour sur la carte après une bataille : hauteur du sol demandée à une scène sans sol.
-
-• La protection des caravanes couvre aussi un marchand qui ne se trouve dans aucun lieu.
-
-DIAGNOSTIC DES PLANTAGES
-
-• Nouvelles cartes : chaque bataille plante après la casse du type d'ordres de bataille ; une arme quitte la main pendant que son son est joué ; un modèle de navire de War Sails déjà supprimé.
-
-• « Retirez Faster Ships » n'apparaît que si vous avez Faster Ships, et la carte « échec de la vérification d'intégrité » seulement sur un jeu sans mods.
+• Plantage quotidien sur la carte à cause d'un héros mort qu'un mod a remis en vie.
 
 Crash Doctor est fait par une seule personne et vit des dons. S'il vous a sauvé une bataille ou une sauvegarde, le bouton Don est en bas de sa fenêtre.
 

@@ -99,6 +99,8 @@
     <string id="cd_hint_emergency_save" text="Quand le jeu est sur le point de planter sur une erreur .NET, Crash Doctor tente une dernière sauvegarde pour ne pas vous faire perdre des heures de progression. Enregistre sous « CrashDoctor_Emergency_&lt;horodatage&gt; »." />
     <string id="cd_hint_native_crash_log" text="Écrit un résumé d'une ligne dans crashdoctor.log lorsqu'un plantage natif survient (violation d'accès, débordement de pile, corruption du tas). Le plantage lui-même n'est pas affecté — le vidage de TaleWorlds a toujours lieu." />
     <string id="cd_hint_ui_error_patching" text="Enveloppe une liste choisie de méthodes de rafraîchissement de l'interface (Encyclopédie, Inventaire, Groupe, Clan, Royaume, Quêtes). Couvre UNIQUEMENT l'interface — les batailles, l'IA, le tick journalier et les missions restent non protégés." />
+    <string id="cd_toggle_hide_toasts" text="Masquer les messages de plantages évités" />
+    <string id="cd_hint_hide_toasts" text="Désactive les messages à l'écran sur les plantages évités et les erreurs ignorées. Les protections continuent de fonctionner et tout reste inscrit dans l'onglet des plantages évités et dans le journal." />
 
   </strings>
 </base>

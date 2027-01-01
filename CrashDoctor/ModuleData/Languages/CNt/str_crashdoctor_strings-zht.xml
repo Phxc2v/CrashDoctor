@@ -99,6 +99,8 @@
     <string id="cd_hint_emergency_save" text="當遊戲即將因 .NET 錯誤而崩潰時,Crash Doctor 會嘗試最後一次「另存新檔」,避免你損失數小時的進度。存檔將以「CrashDoctor_Emergency_&lt;時間戳記&gt;」格式儲存。" />
     <string id="cd_hint_native_crash_log" text="當發生原生崩潰(存取違規、堆疊溢位、堆積損毀)時,於 crashdoctor.log 中寫入一行摘要。崩潰本身不受影響 — TaleWorlds 原本的傾印檔仍會正常產生。" />
     <string id="cd_hint_ui_error_patching" text="對精選的一系列 UI 刷新方法進行包裝(百科全書、物品欄、部隊、家族、王國、任務)。僅涵蓋 UI 範圍 — 戰鬥、AI、每日刻、任務系統皆未受保護。" />
+    <string id="cd_toggle_hide_toasts" text="隱藏已避免當機的提示" />
+    <string id="cd_hint_hide_toasts" text="關閉畫面上關於已避免的當機和已略過錯誤的訊息。防護繼續運作，所有情況仍會記錄到「已避免」頁和日誌中。" />
 
   </strings>
 </base>

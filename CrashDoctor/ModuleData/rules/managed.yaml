@@ -328,6 +328,13 @@
               - any:
                   - managed_exception: { type_contains: "NullReference" }
                   - managed_exception: { stack_contains: "System.NullReferenceException" }
+          # Archers sent to high ground by TacticDefensiveLine.Engage have no BehaviorShootFromCliff - a team AI that
+          # builds its own behaviour list left it out (TOR's TORTeamAIGeneral; client 2026-11-26, 84a6d7fb);
+          # mission.tactic_shoot_from_cliff_missing owns it.
+          - all:
+              - managed_exception: { frame_contains: "FormationAI.SetBehaviorWeight" }
+              - managed_exception: { frame_contains: "TacticDefensiveLine.Engage" }
+              - managed_exception: { message_contains: "Behavior weight could not be set" }
           # MovementOrder's static initializer failed outside a mission (it reads Mission.Current) and .NET
           # cached the failure - every battle then dies in Formation.Reset (crash 016cce1c);
           # mission.movement_order_type_init_dead owns it.
@@ -378,6 +385,41 @@
           - all:
               - managed_exception: { frame_contains: "TownMarketData.GetCategoryData" }
               - managed_exception: { type_contains: "ArgumentNull" }
+          # The same item with no category, read while the campaign starts - before any mod code runs,
+          # so the save cannot be loaded (client dc432dbe); campaign.item_without_category_on_load owns it.
+          - all:
+              - managed_exception: { frame_contains: "CaravansCampaignBehavior.UpdateAverageValues" }
+              - managed_exception: { type_contains: "ArgumentNull" }
+          # A team a mod added after the game had added up the teams' strength (client 53c3aefc);
+          # battle.team_power_late_team owns it.
+          - all:
+              - managed_exception: { stack_contains: "KeyNotFoundException" }
+              - managed_exception: { stack_contains: "MountAndBlade.TeamQuerySystem" }
+              - none:
+                  - managed_exception: { stack_contains: "CalculateTeamPowers" }
+          # An empty entry among the characters who walk with the player (client 3283da7f);
+          # mission.accompanying_character_null_nre owns it. Same leaves as the rule, incl. its none:.
+          - all:
+              - managed_exception: { frame_contains: "SpawnCharactersAccompanyingPlayer" }
+              - managed_exception: { type_contains: "NullReference" }
+              - none:
+                  - managed_exception: { frame_contains: "SpawnWanderingAgent" }
+          # A Realm of Thrones story siege whose lord has no party (client bfe09dca);
+          # campaign.rot_siege_leader_without_party_nre owns it.
+          - all:
+              - managed_exception: { frame_contains: "SiegeEvent.SetupSiegeAttackers" }
+              - managed_exception: { type_contains: "NullReference" }
+          # Harmony refused a patch because the hook names an argument the method does not have;
+          # startup.harmony_parameter_not_found owns it.
+          - all:
+              - managed_exception: { stack_contains: "Parameter \"" }
+              - managed_exception: { stack_contains: "\" not found in method " }
+          # A hero that travels with a party while its own party link is empty; from 1.5.1 the travel
+          # experience step reads the party through the hero (client f0323685);
+          # campaign.travel_skill_hero_without_party_nre owns it.
+          - all:
+              - managed_exception: { frame_contains: "DefaultSkillLevelingManager.OnTravelOn" }
+              - managed_exception: { type_contains: "NullReference" }
           # A mod teleported a DEAD hero into a settlement; the game revived the corpse and the
           # development listener read the HeroDeveloper OnDeath had cleared (BUTR RCQYM7);
           # campaign.dead_hero_teleport owns it.
@@ -385,6 +427,13 @@
               - managed_exception: { frame_contains: "CharacterDevelopmentCampaignBehavior.OnHeroActivated" }
               - managed_exception: { frame_contains: "TeleportHeroAction" }
               - managed_exception: { type_contains: "NullReference" }
+          # A dead hero set back to life (no HeroDeveloper) on the daily development tick (client b1ac11f8, 1.3.15 TOR);
+          # campaign.revived_hero_without_developer_nre owns it. Same leaves as the rule, incl. its none:.
+          - all:
+              - managed_exception: { frame_contains: "CharacterDevelopmentCampaignBehavior.DailyTickHero" }
+              - managed_exception: { type_contains: "NullReference" }
+              - none:
+                  - managed_exception: { frame_contains: "HeroDeveloper." }
           # An empty save-borne copy of a stock troop (no skills) spawned in a mission - game code on top,
           # the mod that kept the troop across campaigns long gone (client 2026-10-28, c26486ca);
           # mission.spawn_empty_troop_copy owns it.
@@ -6985,6 +7034,9 @@
     all:
       - managed_exception: { type_contains: "HarmonyException" }
       - managed_exception: { frame_contains: "ApplyHarmonyPatches" }
+    none:
+      # Another Harmony refusal with its own card: startup.harmony_parameter_not_found.
+      - managed_exception: { stack_contains: "\" not found in method " }
 
 # DAILY-TICK crash: NullReferenceException inside the VANILLA wage model, on the clan-finance pass.
 #   DefaultPartyWageModel.GetTotalWage <- MobileParty.get_TotalWage <- DefaultClanFinanceModel
@@ -11421,6 +11473,240 @@
       - managed_exception: { frame_contains: "TownMarketData.GetCategoryData" }
       - managed_exception: { type_contains: "ArgumentNull" }
 
+# CAMPAIGN-START crash (save will not load / new campaign will not start): the same item with no category.
+#   Dictionary.TryGetValue <- CaravansCampaignBehavior.UpdateAverageValues <- (OnSessionLaunched, inlined)
+#   <- CampaignEvents.OnSessionStart <- Campaign.OnSessionStart <- Campaign.DoLoadingForGameType
+#   <- SandBoxGameManager.DoLoadingForGameManager <- GameLoadingState.OnTick.
+# UpdateAverageValues (same body on 1.2.10 .. 1.5.7) walks Items.All and uses item.ItemCategory of every
+# item with IsReady as a dictionary key, unchecked. It runs on every session start, so the save is dead
+# until the item is repaired. Up to 2.3.0.5 the guard's sweep ran on OnAfterGameInitializationFinished,
+# which Campaign.DoLoadingForGameType calls AFTER OnSessionStart - one step too late for this reader.
+- id: campaign.item_without_category_on_load
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report (Crash Doctor managed capture + crashdoctor_at_crash.log, crash id dc432dbe, 2026-11-11, Bannerlord 1.4.8, ~125 modules, Crash Doctor 2.2.0.4; four identical crashes in 70 minutes, each on loading the same save; a two-day-older save loads). ArgumentNullException 'key' ThrowHelper.ThrowArgumentNullException <- Dictionary.FindEntry <- Dictionary.TryGetValue <- CaravansCampaignBehavior.UpdateAverageValues (IL_005E region) <- MbEvent`1.InvokeList <- CampaignEvents.OnSessionStart <- CampaignEventDispatcher.OnSessionStart <- Campaign.OnSessionStart <- Campaign.DoLoadingForGameType <- GameType.DoLoadingForGameType <- SandBoxGameManager.DoLoadingForGameManager <- GameLoadingState.OnTick. Verified on the shipped TaleWorlds.CampaignSystem of 1.2.10, 1.3.15, 1.4.8, 1.5.7: UpdateAverageValues does dictionary.TryGetValue(item.ItemCategory) for every Items.All entry with IsReady; Campaign.DoLoadingForGameType calls OnGameLoaded, OnSessionStart, then GameManager.OnAfterGameInitializationFinished."
+  requires_sources: [managed_exception]
+  title:
+    en: "Save will not load - an item with no category (left by a removed or broken item mod)"
+    ru: "Сейв не загружается — предмет без категории (остался от удалённого или сломанного мода предметов)"
+    zh: "存档无法读取——一件没有类别的物品（来自已移除或损坏的物品模组）"
+    zht: "存檔無法讀取——一件沒有類別的物品（來自已移除或損壞的物品模組）"
+    tr: "Kayıt yüklenmiyor - kategorisi olmayan bir eşya (kaldırılmış ya da bozuk bir eşya modundan kalma)"
+    fr: "La sauvegarde ne se charge pas - un objet sans catégorie (laissé par un mod d'objets retiré ou cassé)"
+  description:
+    en: |
+      ArgumentNullException ("key") in CaravansCampaignBehavior.UpdateAverageValues while the campaign
+      is starting: the game goes through every item and groups them by category, and one item has none.
+      Every item the game reads from its files gets a category - the loader assigns one even when the
+      file names none. So an item without one is an EMPTY object: an item id that no file defines any
+      more, because the mod that added it was removed, updated or failed to load, while the save still
+      refers to it - or an item a mod created in code and left unfinished.
+      This step runs every time a campaign starts, so the same save crashes on every load, while an
+      older save made before the item appeared still loads. The save itself is not damaged.
+      There is no mod in the stack because none is running at that moment. This is a mod/save-data
+      problem, NOT a shader, driver or hardware problem.
+    ru: |
+      ArgumentNullException («key») в CaravansCampaignBehavior.UpdateAverageValues при запуске кампании:
+      игра перебирает все предметы и раскладывает их по категориям, а у одного предмета категории нет.
+      Каждый предмет, который игра читает из своих файлов, получает категорию — загрузчик выдаёт её даже
+      тогда, когда в файле её нет. Значит предмет без неё — ПУСТОЙ объект: id предмета, который больше не
+      описан ни в одном файле, потому что добавивший его мод удалили, обновили или он не загрузился, а
+      сейв всё ещё на него ссылается, — либо предмет, который мод создал в коде и не доделал.
+      Этот шаг выполняется при каждом запуске кампании, поэтому один и тот же сейв падает при каждой
+      загрузке, а более ранний сейв, сделанный до появления предмета, грузится. Сам сейв не повреждён.
+      Мода в стеке нет, потому что в этот момент ни один мод не работает. Это проблема мода/данных сейва,
+      а НЕ шейдеров, драйвера или железа.
+    zh: |
+      战役启动时 CaravansCampaignBehavior.UpdateAverageValues 中的 ArgumentNullException（"key"）：游戏遍历
+      所有物品并按类别分组，而其中一件物品没有类别。
+      游戏从自身文件读取的每件物品都会获得类别——即使文件未指定，加载器也会分配一个。因此没有类别的物品是
+      一个空对象：某个物品 id 已不再由任何文件定义，因为添加它的模组被移除、更新或未能加载，而存档仍引用
+      它——或者是某个模组在代码中创建却未完成的物品。
+      这一步在每次战役启动时都会执行，所以同一个存档每次读取都会崩溃，而在该物品出现之前保存的较早存档
+      仍可读取。存档本身没有损坏。
+      堆栈中没有模组，因为此刻没有任何模组在运行。这是模组／存档数据问题，而不是着色器、驱动或硬件问题。
+    zht: |
+      戰役啟動時 CaravansCampaignBehavior.UpdateAverageValues 中的 ArgumentNullException（"key"）：遊戲走訪
+      所有物品並按類別分組，而其中一件物品沒有類別。
+      遊戲從自身檔案讀取的每件物品都會獲得類別——即使檔案未指定，載入器也會分配一個。因此沒有類別的物品是
+      一個空物件：某個物品 id 已不再由任何檔案定義，因為新增它的模組被移除、更新或未能載入，而存檔仍參照
+      它——或者是某個模組在程式碼中建立卻未完成的物品。
+      這一步在每次戰役啟動時都會執行，所以同一個存檔每次讀取都會當機，而在該物品出現之前儲存的較早存檔
+      仍可讀取。存檔本身沒有損壞。
+      堆疊中沒有模組，因為此刻沒有任何模組在執行。這是模組／存檔資料問題，而不是著色器、驅動或硬體問題。
+    tr: |
+      Sefer başlarken CaravansCampaignBehavior.UpdateAverageValues içinde ArgumentNullException ("key"):
+      oyun tüm eşyaları dolaşıp kategorilerine göre gruplar, ama bir eşyanın kategorisi yok.
+      Oyunun kendi dosyalarından okuduğu her eşya bir kategori alır - dosya belirtmese bile yükleyici bir
+      tane atar. Dolayısıyla kategorisiz bir eşya BOŞ bir nesnedir: artık hiçbir dosyanın tanımlamadığı bir
+      eşya kimliği; onu ekleyen mod kaldırıldı, güncellendi ya da yüklenemedi, ama kayıt hâlâ ona
+      başvuruyor - ya da bir modun kodla oluşturup yarım bıraktığı bir eşya.
+      Bu adım her sefer başlangıcında çalışır; bu yüzden aynı kayıt her yüklemede çöker, eşya ortaya
+      çıkmadan önce alınmış daha eski bir kayıt ise yüklenir. Kaydın kendisi bozuk değildir.
+      Yığında mod yoktur, çünkü o anda hiçbir mod çalışmıyor. Bu bir mod/kayıt verisi sorunudur;
+      gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      ArgumentNullException (« key ») dans CaravansCampaignBehavior.UpdateAverageValues au démarrage de la campagne : le jeu parcourt tous les objets et les regroupe par catégorie, et l'un d'eux n'en a aucune.
+      Tout objet que le jeu lit dans ses fichiers reçoit une catégorie - le chargeur en attribue une même quand le fichier n'en indique aucune. Un objet sans catégorie est donc un objet VIDE : un identifiant qu'aucun fichier ne définit plus, parce que le mod qui l'ajoutait a été retiré, mis à jour ou n'a pas pu se charger, alors que la sauvegarde y fait encore référence - ou un objet qu'un mod a créé dans son code sans le terminer.
+      Cette étape s'exécute à chaque démarrage de campagne : la même sauvegarde plante donc à chaque chargement, alors qu'une sauvegarde plus ancienne, faite avant l'apparition de l'objet, se charge encore. La sauvegarde elle-même n'est pas endommagée.
+      Aucun mod n'apparaît dans la pile parce qu'aucun ne s'exécute à ce moment-là. Il s'agit d'un problème de mod/données de sauvegarde, PAS d'un problème de shader, de pilote ou de matériel.
+  fix:
+    en:
+      - "Update Crash Doctor and keep «Item-without-category guard (empty item left by a removed or broken item mod)» ON on the Crash Fixes tab. It gives such items the game's default category right before this step, and the save loads."
+      - "After the save loads, open the Prevented tab (or Ctrl+Alt+D): it lists the item ids. Search those ids among your item/armoury mods - the one that defines them is missing, outdated or failed to load."
+      - "If the report says modules were added or removed since the save was made, load the save with the same set of mods it was made with."
+      - "If you removed or updated an item mod mid-campaign, put that version back for this save."
+      - "Do NOT delete the save, rebuild shaders or reinstall the game - the save is intact and none of that touches mod data."
+    ru:
+      - "Обнови Crash Doctor и держи «Защиту от предмета без категории (пустой предмет удалённого или сломанного мода предметов)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей». Она выдаёт таким предметам стандартную категорию игры прямо перед этим шагом, и сейв загружается."
+      - "Когда сейв загрузится, открой вкладку «Предотвращено» (или Ctrl+Alt+D): там id предметов. Поищи эти id среди своих модов предметов/оружеек — тот, что их описывает, отсутствует, устарел или не загрузился."
+      - "Если в отчёте сказано, что с момента сохранения добавлены или убраны модули, загрузи сейв с тем же набором модов, с которым он был сделан."
+      - "Если ты удалил или обновил мод предметов посреди кампании — верни для этого сейва ту версию."
+      - "Не удаляй сейв, не пересобирай шейдеры и не переустанавливай игру — сейв цел, а данные модов это не затрагивает."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「无类别物品防护（已移除或损坏的物品模组留下的空物品）」为开。它会在这一步之前为此类物品赋予游戏的默认类别，存档即可读取。"
+      - "存档读取后，打开「已预防」页（或 Ctrl+Alt+D）：其中列出物品 id。在你的物品／军械模组中搜索这些 id——定义它们的那个模组缺失、过旧或未能加载。"
+      - "如果报告指出自存档保存以来有模块被添加或移除，请用保存时的同一组模组读取该存档。"
+      - "如果你在战役中途移除或更新了物品模组，请为这个存档换回那个版本。"
+      - "不要删除存档、重建着色器或重装游戏——存档完好，这些操作也不会触及模组数据。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「無類別物品防護（已移除或損壞的物品模組留下的空物品）」為開。它會在這一步之前為此類物品賦予遊戲的預設類別，存檔即可讀取。"
+      - "存檔讀取後，開啟「已預防」頁（或 Ctrl+Alt+D）：其中列出物品 id。在你的物品／軍械模組中搜尋這些 id——定義它們的那個模組缺失、過舊或未能載入。"
+      - "如果報告指出自存檔儲存以來有模組被新增或移除，請用儲存時的同一組模組讀取該存檔。"
+      - "如果你在戰役中途移除或更新了物品模組，請為這個存檔換回那個版本。"
+      - "不要刪除存檔、重建著色器或重灌遊戲——存檔完好，這些操作也不會觸及模組資料。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Kategorisiz eşya koruması (kaldırılmış ya da bozuk bir eşya modundan kalan boş eşya)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut. Bu adımdan hemen önce böyle eşyalara oyunun varsayılan kategorisini verir ve kayıt yüklenir."
+      - "Kayıt yüklendikten sonra Önlenenler sekmesini (ya da Ctrl+Alt+D) aç: eşya kimliklerini listeler. Bu kimlikleri eşya/zırh modların arasında ara - onları tanımlayan mod eksik, eski ya da yüklenememiş."
+      - "Rapor, kayıt alındıktan sonra modül eklendiğini ya da kaldırıldığını söylüyorsa, kaydı alındığı sıradaki aynı mod kümesiyle yükle."
+      - "Seferin ortasında bir eşya modunu kaldırdıysan ya da güncellediysen, bu kayıt için o sürümü geri koy."
+      - "Kaydı silme, gölgelendiricileri yeniden oluşturma veya oyunu yeniden kurma - kayıt sağlam ve bunların hiçbiri mod verisine dokunmaz."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Anti-plantage : objet sans catégorie (objet vide laissé par un mod d'objets retiré ou cassé) » ACTIVÉ sur l'onglet Crash Fixes. Il donne à ces objets la catégorie par défaut du jeu juste avant cette étape, et la sauvegarde se charge."
+      - "Une fois la sauvegarde chargée, ouvrez l'onglet Prevented (ou Ctrl+Alt+D) : il liste les identifiants d'objets. Cherchez ces identifiants parmi vos mods d'objets/d'armurerie - celui qui les définit est absent, obsolète ou n'a pas pu se charger."
+      - "Si le rapport indique que des modules ont été ajoutés ou retirés depuis la sauvegarde, chargez-la avec le même ensemble de mods qu'au moment où elle a été faite."
+      - "Si vous avez retiré ou mis à jour un mod d'objets en cours de campagne, remettez cette version pour cette sauvegarde."
+      - "NE supprimez PAS la sauvegarde, ne reconstruisez pas les shaders et ne réinstallez pas le jeu - la sauvegarde est intacte et rien de tout cela ne touche aux données de mod."
+  match:
+    all:
+      - managed_exception: { frame_contains: "CaravansCampaignBehavior.UpdateAverageValues" }
+      - managed_exception: { type_contains: "ArgumentNull" }
+
+# WORLD-MAP crash after moving a save up to 1.5.x: a hero in a party whose own party link is empty.
+#   NRE DefaultSkillLevelingManager.OnTravelOnHorse (or OnTravelOnFoot)
+#   <- MobilePartyTrainingBehavior.CheckMovementSkills <- WorkSkills <- HourlyTickParty
+#   <- CampaignEvents.HourlyTickParty <- PeriodicTicker.PeriodicTickSome <- Campaign.Tick.
+# 1.2.10 .. 1.4.8: OnTravelOnHorse(Hero hero, float speed) - the caller passes the party's speed.
+# 1.5.1 .. 1.5.7:  OnTravelOnHorse(Hero hero) reads hero.PartyBelongedTo.Speed, unchecked; OnTravelOnFoot too.
+# CheckMovementSkills hands over every hero of the player's roster or the LeaderHero of another party and
+# never looks at the hero's own link; Hero._partyBelongedTo is a saved field.
+- id: campaign.travel_skill_hero_without_party_nre
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report (Crash Doctor managed capture, crash id f0323685, 2026-11-15/16, Bannerlord 1.5.7, ~70 modules, Crash Doctor 2.3.0.1; 30 occurrences, a save moved up from an older game version, same crash with the mods off). NullReferenceException DefaultSkillLevelingManager.OnTravelOnHorse <- MobilePartyTrainingBehavior.CheckMovementSkills <- WorkSkills <- HourlyTickParty <- MbEvent`1.InvokeList <- CampaignEvents.HourlyTickParty <- CampaignEventDispatcher.HourlyTickParty <- PeriodicTicker`1.PeriodicTickSome <- CampaignPeriodicEventManager.PeriodicHourlyTick <- Campaign.Tick. Verified on the shipped TaleWorlds.CampaignSystem of 1.2.10, 1.3.15, 1.4.8, 1.5.6, 1.5.7: up to 1.4.8 the method takes (Hero, float speed); from 1.5.1 it takes (Hero) and computes 0.3f * hero.PartyBelongedTo.Speed with no null check, after reading hero.CharacterObject.Equipment.Horse.Item, which the caller has already read."
+  requires_sources: [managed_exception]
+  title:
+    en: "World-map crash after moving the save to 1.5.x - a hero in a party has an empty party link"
+    ru: "Вылет на карте после переноса сейва на 1.5.x — у героя в отряде пуста ссылка на отряд"
+    zh: "存档升级到 1.5.x 后战役地图崩溃——部队中某位英雄的部队关联为空"
+    zht: "存檔升級到 1.5.x 後戰役地圖當機——部隊中某位英雄的部隊關聯為空"
+    tr: "Kayıt 1.5.x'e taşındıktan sonra sefer haritası çökmesi - birlikteki bir kahramanın birlik bağlantısı boş"
+    fr: "Plantage sur la carte après le passage de la sauvegarde à 1.5.x - un héros dans un groupe a un lien de groupe vide"
+  description:
+    en: |
+      NullReferenceException in DefaultSkillLevelingManager.OnTravelOnHorse (or OnTravelOnFoot), every few
+      in-game hours while a party moves.
+      The game gives riding or athletics experience to the heroes of a moving party. Since Bannerlord 1.5.1
+      it works that out from the speed of the party the hero itself says it belongs to. One hero in this
+      save is listed in a party - a companion in your own party, or the leader of another party - but the
+      hero's own party link is empty, and the game crashes on it.
+      That link is stored in the save. Game versions up to 1.4.8 never read it at this point, so the save
+      worked there and crashes after the move to 1.5.x. Turning mods off does not help: the state is
+      already in the save. Which mod left the hero like that cannot be told from this stack.
+      This is a save-data problem, NOT a shader, driver or hardware problem.
+    ru: |
+      NullReferenceException в DefaultSkillLevelingManager.OnTravelOnHorse (или OnTravelOnFoot), раз в
+      несколько игровых часов, пока отряд движется.
+      Игра начисляет героям движущегося отряда опыт верховой езды или атлетики. Начиная с Bannerlord 1.5.1
+      она считает его по скорости того отряда, к которому герой сам себя относит. Один герой в этом сейве
+      числится в отряде — спутник в твоём отряде или командир другого отряда, — но его собственная ссылка
+      на отряд пуста, и игра на этом падает.
+      Эта ссылка хранится в сейве. Версии игры до 1.4.8 включительно в этом месте её не читали, поэтому
+      сейв там работал, а после перехода на 1.5.x вылетает. Отключение модов не помогает: состояние уже в
+      сейве. Какой мод оставил героя таким, по этому стеку определить нельзя.
+      Это проблема данных сейва, а НЕ шейдеров, драйвера или железа.
+    zh: |
+      DefaultSkillLevelingManager.OnTravelOnHorse（或 OnTravelOnFoot）中的 NullReferenceException，部队行进时
+      每隔几个游戏小时出现一次。
+      游戏会给行进中部队里的英雄发放骑术或跑动经验。自 Bannerlord 1.5.1 起，它按英雄自己记录的所属部队的
+      速度来计算。此存档中有一位英雄在某支部队的名册里——你部队中的同伴，或另一支部队的首领——但他自己的
+      部队关联为空，游戏因此崩溃。
+      该关联保存在存档中。1.4.8 及更早的游戏版本在这里从不读取它，所以存档在那些版本上正常，升级到 1.5.x 后
+      崩溃。关闭模组没有用：这个状态已经在存档里了。仅凭这个堆栈无法判断是哪个模组把英雄弄成这样。
+      这是存档数据问题，而不是着色器、驱动或硬件问题。
+    zht: |
+      DefaultSkillLevelingManager.OnTravelOnHorse（或 OnTravelOnFoot）中的 NullReferenceException，部隊行進時
+      每隔幾個遊戲小時出現一次。
+      遊戲會給行進中部隊裡的英雄發放騎術或跑動經驗。自 Bannerlord 1.5.1 起，它按英雄自己記錄的所屬部隊的
+      速度來計算。此存檔中有一位英雄在某支部隊的名冊裡——你部隊中的同伴，或另一支部隊的首領——但他自己的
+      部隊關聯為空，遊戲因此當機。
+      該關聯儲存在存檔中。1.4.8 及更早的遊戲版本在這裡從不讀取它，所以存檔在那些版本上正常，升級到 1.5.x 後
+      當機。關閉模組沒有用：這個狀態已經在存檔裡了。僅憑這個堆疊無法判斷是哪個模組把英雄弄成這樣。
+      這是存檔資料問題，而不是著色器、驅動或硬體問題。
+    tr: |
+      DefaultSkillLevelingManager.OnTravelOnHorse (ya da OnTravelOnFoot) içinde NullReferenceException;
+      bir birlik hareket ederken birkaç oyun saatinde bir.
+      Oyun, hareket hâlindeki bir birliğin kahramanlarına binicilik ya da atletizm deneyimi verir.
+      Bannerlord 1.5.1'den beri bunu kahramanın kendisinin ait olduğunu söylediği birliğin hızından
+      hesaplar. Bu kayıttaki bir kahraman bir birliğin listesinde - kendi birliğindeki bir yoldaş ya da
+      başka bir birliğin lideri - ama kahramanın kendi birlik bağlantısı boş ve oyun bunda çöküyor.
+      Bu bağlantı kayıtta saklanır. 1.4.8'e kadarki oyun sürümleri onu bu noktada hiç okumazdı; kayıt
+      orada çalışır, 1.5.x'e geçince çöker. Modları kapatmak işe yaramaz: durum zaten kayıtta. Kahramanı
+      hangi modun bu hâle getirdiği bu yığından anlaşılamaz.
+      Bu bir kayıt verisi sorunudur; gölgelendirici, sürücü ya da donanım sorunu DEĞİLDİR.
+    fr: |
+      NullReferenceException dans DefaultSkillLevelingManager.OnTravelOnHorse (ou OnTravelOnFoot), toutes les quelques heures de jeu pendant qu'un groupe se déplace.
+      Le jeu donne de l'expérience d'équitation ou d'athlétisme aux héros d'un groupe en mouvement. Depuis Bannerlord 1.5.1, il la calcule à partir de la vitesse du groupe auquel le héros dit lui-même appartenir. Un héros de cette sauvegarde figure dans un groupe - un compagnon de votre propre groupe, ou le chef d'un autre groupe - mais son propre lien de groupe est vide, et le jeu plante dessus.
+      Ce lien est stocké dans la sauvegarde. Les versions du jeu jusqu'à 1.4.8 ne le lisaient jamais à cet endroit : la sauvegarde y fonctionnait et plante après le passage à 1.5.x. Désactiver les mods n'aide pas : l'état est déjà dans la sauvegarde. Cette pile ne permet pas de dire quel mod a laissé le héros ainsi.
+      Il s'agit d'un problème de données de sauvegarde, PAS d'un problème de shader, de pilote ou de matériel.
+  fix:
+    en:
+      - "Update Crash Doctor and keep «Travel-experience guard (a hero in a party whose own party link is empty)» ON on the Crash Fixes tab. It skips that one experience step for such a hero and the game continues."
+      - "Open crashdoctor.log and look for the «[CD TravelSkill]» line: it names the hero and who lists it - your party's roster or the party the hero leads."
+      - "If the hero is a companion in your own party, take the hero out of the party and add them back: the game writes the link again when a hero joins a party."
+      - "Do NOT delete the save, rebuild shaders or reinstall the game - none of that changes what is stored in the save."
+    ru:
+      - "Обнови Crash Doctor и держи «Защиту опыта за переход (герой в отряде, у которого пуста собственная ссылка на отряд)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей». Для такого героя она пропускает один шаг начисления опыта, и игра продолжается."
+      - "Открой crashdoctor.log и найди строку «[CD TravelSkill]»: в ней назван герой и то, кто его числит, — состав твоего отряда или отряд, которым герой командует."
+      - "Если герой — спутник в твоём отряде, выведи его из отряда и добавь снова: игра заново записывает ссылку, когда герой вступает в отряд."
+      - "Не удаляй сейв, не пересобирай шейдеры и не переустанавливай игру — это не меняет того, что записано в сейве."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「行进经验防护（身在部队中但自身部队关联为空的英雄）」为开。它会为这样的英雄跳过这一步经验结算，游戏得以继续。"
+      - "打开 crashdoctor.log，查找「[CD TravelSkill]」一行：其中写明了这位英雄以及是谁把他列在名册里——你的部队名册，或他所率领的部队。"
+      - "如果这位英雄是你部队中的同伴，请把他移出部队再重新加入：英雄加入部队时游戏会重新写入该关联。"
+      - "不要删除存档、重建着色器或重装游戏——这些都不会改变存档中保存的内容。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「行進經驗防護（身在部隊中但自身部隊關聯為空的英雄）」為開。它會為這樣的英雄跳過這一步經驗結算，遊戲得以繼續。"
+      - "開啟 crashdoctor.log，尋找「[CD TravelSkill]」一行：其中寫明了這位英雄以及是誰把他列在名冊裡——你的部隊名冊，或他所率領的部隊。"
+      - "如果這位英雄是你部隊中的同伴，請把他移出部隊再重新加入：英雄加入部隊時遊戲會重新寫入該關聯。"
+      - "不要刪除存檔、重建著色器或重灌遊戲——這些都不會改變存檔中儲存的內容。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Yolculuk deneyimi koruması (bir birlikte olup kendi birlik bağlantısı boş olan kahraman)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut. Böyle bir kahraman için o tek deneyim adımını atlar ve oyun devam eder."
+      - "crashdoctor.log dosyasını aç ve «[CD TravelSkill]» satırını bul: kahramanı ve onu kimin listelediğini - senin birliğinin kadrosu ya da kahramanın yönettiği birlik - adlandırır."
+      - "Kahraman kendi birliğindeki bir yoldaşsa, onu birlikten çıkar ve yeniden ekle: bir kahraman birliğe katıldığında oyun bağlantıyı yeniden yazar."
+      - "Kaydı silme, gölgelendiricileri yeniden oluşturma veya oyunu yeniden kurma - bunların hiçbiri kayıtta saklananı değiştirmez."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Protection de l'expérience de voyage (héros dans un groupe dont le propre lien de groupe est vide) » ACTIVÉ sur l'onglet Crash Fixes. Il saute cette seule étape d'expérience pour un tel héros et la partie continue."
+      - "Ouvrez crashdoctor.log et cherchez la ligne « [CD TravelSkill] » : elle nomme le héros et celui qui le liste - l'effectif de votre groupe ou le groupe que le héros dirige."
+      - "Si le héros est un compagnon de votre propre groupe, sortez-le du groupe puis rajoutez-le : le jeu réécrit le lien quand un héros rejoint un groupe."
+      - "NE supprimez PAS la sauvegarde, ne reconstruisez pas les shaders et ne réinstallez pas le jeu - rien de tout cela ne change ce qui est stocké dans la sauvegarde."
+  match:
+    all:
+      - managed_exception: { frame_contains: "DefaultSkillLevelingManager.OnTravelOn" }
+      - managed_exception: { type_contains: "NullReference" }
+
 # WORLD-MAP crash: a mod teleports a DEAD hero into a settlement.
 #   NRE CharacterDevelopmentCampaignBehavior.OnHeroActivated <- CampaignEvents.OnHeroActivated
 #   <- Hero.ChangeState(Active) <- TeleportHeroAction.ApplyInternal(ImmediateTeleportToSettlement)
@@ -11708,6 +11994,93 @@
       - managed_exception: { frame_contains: "BannerCampaignBehavior.DailyTickHero" }
       - managed_exception: { type_contains: "InvalidCast" }
 
+# A hero that DIED and was then set back to a living state by a mod. Hero.OnDeath() nulls _heroDeveloper (with the
+# skills, traits, perks and equipment); CharacterDevelopmentCampaignBehavior.DailyTickHero checks only IsAlive and then
+# calls hero.HeroDeveloper.DevelopCharacterStats() - 1.2.10 ... 1.5.6, same condition. The ticker walks
+# Hero.AllAliveHeroes, so the corpse is visited every day and the save crashes on every load.
+# RevivedHeroWithoutDeveloperSafetyPatch skips the tick for such a hero and returns the cleaned corpse to Dead.
+- id: campaign.revived_hero_without_developer_nre
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client report.txt b1ac11f8 (2026-11-26 23:51 .. 2026-11-27 22:09, seen 5x; Bannerlord 1.3.15, Framework CLR; Harmony, Native, SandBoxCore, Sandbox, CustomBattle, BirthAndDeath, TOR_Armory, TOR_Environment, TOR_Core, CrashDoctor 1.7.5.7, TOR_RU_Translation, TOR_ArtyFix). NullReferenceException at TaleWorlds.CampaignSystem.CampaignBehaviors.CharacterDevelopmentCampaignBehavior.DailyTickHero <- MbEvent`1.InvokeList <- CampaignEvents.DailyTickHero <- CampaignEventDispatcher.DailyTickHero <- CampaignPeriodicEventManager+PeriodicTicker`1.PeriodicTickSome <- PeriodicDailyTick <- Campaign.Tick, top frame in DailyTickHero itself. Body read off the shipped TaleWorlds.CampaignSystem.dll of 1.2.10, 1.3.15 and 1.5.6: the only dereference after the IsAlive check is hero.HeroDeveloper; Hero._heroDeveloper is created by the constructor and nulled only by Hero.OnDeath()."
+  requires_sources: [managed_exception]
+  title:
+    en: "World-map crash: a dead hero was set back to life by a mod — guarded by Crash Doctor"
+    ru: "Вылет на карте мира: мод вернул к жизни умершего героя — перехвачено Crash Doctor"
+    zh: "大地图崩溃：某个模组把已死亡的英雄重新设为存活——已被 Crash Doctor 拦截"
+    zht: "大地圖當機：某個模組把已死亡的英雄重新設為存活——已被 Crash Doctor 攔截"
+    tr: "Dünya haritası çökmesi: bir mod ölmüş bir kahramanı yeniden canlı yaptı — Crash Doctor koruyor"
+    fr: "Plantage sur la carte du monde : un mod a ramené à la vie un héros mort — intercepté par Crash Doctor"
+  description:
+    en: |
+      NullReferenceException in CharacterDevelopmentCampaignBehavior.DailyTickHero on the daily campaign tick.
+      When a hero dies, the game deletes its character development together with its skills, traits and perks.
+      Some hero in this save died and was later marked as alive again — by a mod, without restoring any of that.
+      Once a day the game develops every living hero and crashes on the missing data. The hero's state is
+      stored in the save, so the crash comes back on every load. This is NOT a shader, driver or hardware problem.
+    ru: |
+      NullReferenceException в CharacterDevelopmentCampaignBehavior.DailyTickHero на ежедневном тике кампании.
+      Когда герой умирает, игра удаляет его развитие персонажа вместе с навыками, чертами и перками. Какой-то
+      герой в этом сейве умер, а потом снова был отмечен живым — модом, без восстановления всего этого. Раз в
+      день игра развивает каждого живого героя и падает на отсутствующих данных. Состояние героя хранится в
+      сейве, поэтому вылет повторяется при каждой загрузке. Это НЕ проблема шейдеров, драйвера или железа.
+    zh: |
+      每日战役结算时在 CharacterDevelopmentCampaignBehavior.DailyTickHero 中出现 NullReferenceException。英雄死亡时，
+      游戏会连同其技能、特质和天赋一起删除其角色成长数据。此存档中某位英雄已经死亡，之后又被某个模组重新标记为
+      存活，却没有恢复这些数据。游戏每天为每位存活英雄进行成长，并因缺失的数据而崩溃。英雄的状态保存在存档里，
+      所以每次载入都会再次崩溃。这不是着色器、驱动或硬件问题。
+    zht: |
+      每日戰役結算時在 CharacterDevelopmentCampaignBehavior.DailyTickHero 中出現 NullReferenceException。英雄死亡時，
+      遊戲會連同其技能、特質和天賦一起刪除其角色成長資料。此存檔中某位英雄已經死亡，之後又被某個模組重新標記為
+      存活，卻沒有恢復這些資料。遊戲每天為每位存活英雄進行成長，並因缺失的資料而當機。英雄的狀態保存在存檔裡，
+      所以每次載入都會再次當機。這不是著色器、驅動或硬體問題。
+    tr: |
+      Günlük sefer tikinde CharacterDevelopmentCampaignBehavior.DailyTickHero içinde NullReferenceException. Bir
+      kahraman öldüğünde oyun onun karakter gelişimini becerileri, özellikleri ve yetenekleriyle birlikte siler.
+      Bu kayıttaki bir kahraman öldü ve sonra bir mod tarafından, bunların hiçbiri geri getirilmeden yeniden canlı
+      olarak işaretlendi. Oyun her gün yaşayan her kahramanı geliştirir ve eksik verilerde çöker. Kahramanın
+      durumu kayıtta saklanır, bu yüzden çökme her yüklemede geri gelir. Bu bir gölgelendirici, sürücü ya da
+      donanım sorunu DEĞİLDİR.
+    fr: |
+      NullReferenceException dans CharacterDevelopmentCampaignBehavior.DailyTickHero au tick quotidien de la
+      campagne. Quand un héros meurt, le jeu supprime sa progression de personnage avec ses compétences, ses traits
+      et ses atouts. Un héros de cette sauvegarde est mort puis a de nouveau été marqué vivant — par un mod, sans
+      que rien de tout cela soit restauré. Une fois par jour, le jeu fait progresser chaque héros vivant et plante
+      sur les données manquantes. L'état du héros est enregistré dans la sauvegarde, donc le plantage revient à
+      chaque chargement. Ce n'est PAS un problème de shaders, de pilote ou de matériel.
+  fix:
+    en:
+      - "Update Crash Doctor and keep the «Revived-hero guard (a dead hero set back to life by a mod)» fix ON (Crash Fixes tab): when the save loads it puts that hero back in the Dead state, and the game keeps running."
+      - "After the update, open crashdoctor.log ([CD RevivedHero] lines) or the Prevented tab: the entry names the hero and its clan. Look for a mod that brings heroes back, spawns lord parties after battles or moves heroes between settlements."
+      - "Do NOT rebuild shaders or change drivers — this is a hero's state in the save, none of that helps."
+    ru:
+      - "Обнови Crash Doctor и держи фикс «Защита от «оживлённых» героев (мод вернул к жизни умершего героя)» ВКЛ (вкладка «Фиксы крашей»): при загрузке сейва он вернёт этого героя в состояние «мёртв», и игра продолжит работать."
+      - "После обновления открой crashdoctor.log (строки [CD RevivedHero]) или вкладку «Предотвращено»: в записи указаны герой и его клан. Ищи мод, который возвращает героев, создаёт отряды лордов после битв или перемещает героев между поселениями."
+      - "НЕ пересобирай шейдеры и не меняй драйвер — это состояние героя в сейве, ничего из этого не поможет."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「复活英雄防护（模组把已死亡的英雄重新设为存活）」为开：存档载入时它会把该英雄恢复为死亡状态，游戏继续运行。"
+      - "更新后打开 crashdoctor.log（[CD RevivedHero] 行）或「已避免」页：记录中写有英雄及其家族。请找一个会让英雄复活、在战斗后生成领主部队或在定居点之间移动英雄的模组。"
+      - "不要重建着色器或更换驱动——这是存档中英雄的状态，这些都没用。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「復活英雄防護（模組把已死亡的英雄重新設為存活）」為開：存檔載入時它會把該英雄恢復為死亡狀態，遊戲繼續執行。"
+      - "更新後開啟 crashdoctor.log（[CD RevivedHero] 行）或「已避免」頁：記錄中寫有英雄及其家族。請找一個會讓英雄復活、在戰鬥後生成領主部隊或在定居點之間移動英雄的模組。"
+      - "不要重建著色器或更換驅動——這是存檔中英雄的狀態，這些都沒用。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Diriltilmiş kahraman koruması (bir mod ölmüş bir kahramanı yeniden canlı yaptı)» düzeltmesini AÇIK tut (Çökme Düzeltmeleri sekmesi): kayıt yüklendiğinde o kahramanı yeniden ölü durumuna alır ve oyun devam eder."
+      - "Güncellemeden sonra crashdoctor.log'u ([CD RevivedHero] satırları) ya da Önlenen sekmesini aç: kayıt kahramanı ve klanını verir. Kahramanları geri getiren, savaşlardan sonra lord birlikleri oluşturan ya da kahramanları yerleşimler arasında taşıyan bir mod ara."
+      - "Gölgelendiricileri yeniden oluşturma veya sürücü değiştirme — bu kayıttaki bir kahramanın durumu, hiçbiri yardımcı olmaz."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez le correctif « Protection des héros ressuscités (un mod a ramené à la vie un héros mort) » ACTIVÉ (onglet Crash Fixes) : au chargement de la sauvegarde, il remet ce héros à l'état « mort », et le jeu continue."
+      - "Après la mise à jour, ouvrez crashdoctor.log (lignes [CD RevivedHero]) ou l'onglet Évités : l'entrée indique le héros et son clan. Cherchez un mod qui ramène des héros, crée des groupes de seigneurs après les batailles ou déplace des héros entre les colonies."
+      - "Ne reconstruisez PAS les shaders ni ne changez les pilotes — il s'agit de l'état d'un héros dans la sauvegarde, rien de tout cela n'aidera."
+  match:
+    all:
+      - managed_exception: { frame_contains: "CharacterDevelopmentCampaignBehavior.DailyTickHero" }
+      - managed_exception: { type_contains: "NullReference" }
+    none:
+      - managed_exception: { frame_contains: "HeroDeveloper." }
+
 # Clan screen, income list: ClanFinanceWorkshopItemVM.RefreshValues sets WorkshopTypeId = WorkshopType.StringId;
 # ClanIncomeTuple.xml binds it to ClanWorkshopTypeVisualBrushWidget.WorkshopType, whose setter calls
 # SetState(value); BrushWidget.SetState(null) -> SoundProperties.GetStateAudioProperty(null) -> ContainsKey(null)
@@ -11884,6 +12257,96 @@
       - any:
           - managed_exception: { type_contains: "NullReference" }
           - managed_exception: { stack_contains: "System.NullReferenceException" }
+
+# TacticDefensiveLine.Engage: when the chosen defensive line has a linked ranged position (high ground / a cliff), the
+# archers get _archers.AI.SetBehaviorWeight<BehaviorShootFromCliff>(1f) - 1.3.15 ... 1.5.6, identical body (1.2.10 gives
+# them BehaviorDefend there). SetBehaviorWeight<T> throws MBException "Behavior weight could not be set." when the
+# formation has no behaviour of type T. Vanilla TeamAIGeneral adds BehaviorShootFromCliff to every formation; TOR's
+# TORTeamAIGeneral.AddFormationBehaviors lists all the others and leaves this one out, while TORMissionCombatantsLogic
+# still adds vanilla's TacticDefensiveLine. Guarded by TacticShootFromCliffSafetyPatch.
+- id: mission.tactic_shoot_from_cliff_missing
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client report 2026-11-26 via RickLauncher 2.4.8.0 (Crash Doctor 2.2.0.4, Bannerlord 1.3.15, CoreCLR, TOR_Armory/TOR_Environment/TOR_Core + LoreHardcore + TOR_RU_Translation, sig 84a6d7fb). MBException 'Behavior weight could not be set.' at FormationAI.SetBehaviorWeight[T] <- TacticDefensiveLine.Engage (statement at IL_00E2: _archers.AI.SetBehaviorWeight<BehaviorShootFromCliff>(1f).SetTacticalDefendPosition(_linkedRangedDefensivePosition)) <- TacticDefensiveLine.TickOccasionally <- TeamAIComponent.TickOccasionally <- Team.Tick <- Mission.TickAgentsAndTeamsImp, ten minutes into a battle. Vanilla TeamAIGeneral.OnUnitAddedToFormationForTheFirstTime adds BehaviorShootFromCliff; TOR_Core TORTeamAIGeneral.AddFormationBehaviors (source and shipped decompile) does not; TORMissionCombatantsLogic adds new TacticDefensiveLine(team). Engage body checked on 1.2.10 (BehaviorDefend, no cliff behaviour) and 1.3.15 ... 1.5.6 (BehaviorShootFromCliff)."
+  requires_sources: [managed_exception]
+  title:
+    en: "Battle crash: archers sent to high ground have no \"shoot from the cliff\" order (a mod's battle AI) — guarded by Crash Doctor"
+    ru: "Вылет в бою: у лучников, посланных на возвышенность, нет приказа «стрелять с обрыва» (боевой ИИ мода) — перехвачено Crash Doctor"
+    zh: "战斗崩溃：被派往高地的弓箭手没有“从悬崖射击”指令（模组的战斗 AI）——已由 Crash Doctor 拦截"
+    zht: "戰鬥當機：被派往高地的弓箭手沒有「從懸崖射擊」指令（模組的戰鬥 AI）——已由 Crash Doctor 攔截"
+    tr: "Savaşta çökme: yüksek yere gönderilen okçuların \"uçurumdan atış\" emri yok (bir modun savaş yapay zekâsı) — Crash Doctor tarafından yakalandı"
+    fr: "Plantage en bataille : les archers envoyés sur une hauteur n'ont pas l'ordre « tirer depuis la falaise » (IA de bataille d'un mod) — intercepté par Crash Doctor"
+  description:
+    en: |
+      The game crashed in the middle of a battle with "Behavior weight could not be set". The AI general was
+      holding a defensive line on high ground and, when it switched to the attack, ordered its archers to shoot
+      from a nearby cliff or hill. The game gives every formation that order when a battle starts, but here the
+      battle AI was replaced by a mod's own one which never gave it - so the order was missing and the game
+      crashed. The Old Realms (TOR) is the known source: its battle AI lists every other vanilla order but this
+      one. The crash happens only on maps with such high ground, which is why most battles are fine.
+    ru: |
+      Игра упала посреди боя с «Behavior weight could not be set». ИИ-полководец держал оборонительную линию
+      на возвышенности и, переходя в атаку, приказал лучникам стрелять с соседнего обрыва или холма. Игра даёт
+      этот приказ каждому строю в начале боя, но здесь боевой ИИ заменён собственным ИИ мода, который его не
+      выдал, — приказа не оказалось, и игра упала. Известный источник — The Old Realms (TOR): его боевой ИИ
+      перечисляет все остальные ванильные приказы, кроме этого. Вылет бывает только на картах с такой
+      возвышенностью, поэтому большинство боёв проходит нормально.
+    zh: |
+      游戏在战斗中途以“Behavior weight could not be set”崩溃。AI 将领在高地上据守防线，转入进攻时命令弓箭手
+      从附近的悬崖或山丘射击。游戏会在战斗开始时给每个阵型这条指令，但这里战斗 AI 被模组自己的 AI 取代，而它从未
+      给出这条指令——指令缺失，游戏便崩溃了。已知来源是 The Old Realms（TOR）：它的战斗 AI 列出了其他所有原版
+      指令，唯独没有这一条。只有在有这种高地的地图上才会崩溃，所以大多数战斗都没问题。
+    zht: |
+      遊戲在戰鬥中途以「Behavior weight could not be set」當機。AI 將領在高地上據守防線，轉入進攻時命令弓箭手
+      從附近的懸崖或山丘射擊。遊戲會在戰鬥開始時給每個陣型這條指令，但這裡戰鬥 AI 被模組自己的 AI 取代，而它從未
+      給出這條指令——指令缺失，遊戲便當機了。已知來源是 The Old Realms（TOR）：它的戰鬥 AI 列出了其他所有原版
+      指令，唯獨沒有這一條。只有在有這種高地的地圖上才會當機，所以大多數戰鬥都沒問題。
+    tr: |
+      Oyun bir savaşın ortasında "Behavior weight could not be set" ile çöktü. Yapay zekâ komutanı yüksek bir
+      yerde savunma hattı tutuyordu ve saldırıya geçerken okçularına yakındaki bir uçurumdan veya tepeden atış
+      emri verdi. Oyun bu emri savaş başlarken her dizilime verir, ancak burada savaş yapay zekâsı bir modun
+      kendi yapay zekâsıyla değiştirilmiş ve o bu emri hiç vermemiş - emir eksikti ve oyun çöktü. Bilinen kaynak
+      The Old Realms (TOR): savaş yapay zekâsı bu emir dışında tüm vanilya emirlerini listeler. Çökme yalnızca
+      böyle yüksek yerleri olan haritalarda olur, bu yüzden çoğu savaş sorunsuz geçer.
+    fr: |
+      Le jeu a planté en pleine bataille avec « Behavior weight could not be set ». Le général IA tenait une
+      ligne défensive sur une hauteur et, en passant à l'attaque, a ordonné à ses archers de tirer depuis une
+      falaise ou une colline voisine. Le jeu donne cet ordre à chaque formation au début d'une bataille, mais ici
+      l'IA de bataille a été remplacée par celle d'un mod qui ne l'a jamais donné - l'ordre manquait et le jeu a
+      planté. La source connue est The Old Realms (TOR) : son IA de bataille liste tous les autres ordres du jeu
+      de base, sauf celui-ci. Le plantage n'arrive que sur les cartes avec une telle hauteur, c'est pourquoi la
+      plupart des batailles se passent bien.
+  fix:
+    en:
+      - "Update Crash Doctor and keep the fix \"Battle AI guard (archers without the shoot-from-high-ground order)\" ON (Crash Fixes tab): the missing order is added just before it is used and the battle continues."
+      - "Until then: replay the battle from the autosave (the AI often picks another tactic) or let it be auto-resolved."
+      - "The save is not damaged - the order lives only inside the battle."
+    ru:
+      - "Обнови Crash Doctor и держи включённым фикс «Защита боевого ИИ (лучники без приказа стрелять с возвышенности)» (вкладка «Фиксы крашей»): недостающий приказ добавится прямо перед использованием, и бой продолжится."
+      - "До тех пор: переиграй бой с автосохранения (ИИ часто выбирает другую тактику) или рассчитай его автоматически."
+      - "Сейв не повреждён — приказ живёт только внутри боя."
+    zh:
+      - "更新 Crash Doctor 并保持修复“战斗 AI 防护（弓箭手缺少从高地射击的指令）”开启（崩溃修复标签页）：缺失的指令会在使用前补上，战斗继续。"
+      - "在此之前：从自动存档重打这场战斗（AI 经常会选择另一种战术），或让它自动结算。"
+      - "存档没有损坏——这条指令只存在于战斗之中。"
+    zht:
+      - "更新 Crash Doctor 並保持修復「戰鬥 AI 防護（弓箭手缺少從高地射擊的指令）」開啟（崩潰修復分頁）：缺失的指令會在使用前補上，戰鬥繼續。"
+      - "在此之前：從自動存檔重打這場戰鬥（AI 經常會選擇另一種戰術），或讓它自動結算。"
+      - "存檔沒有損壞——這條指令只存在於戰鬥之中。"
+    tr:
+      - "Crash Doctor'ı güncelle ve \"Savaş yapay zekâsı koruması (yüksek yerden atış emri olmayan okçular)\" düzeltmesini AÇIK tut (Çökme Düzeltmeleri sekmesi): eksik emir kullanılmadan hemen önce eklenir ve savaş sürer."
+      - "O zamana kadar: savaşı otomatik kayıttan yeniden oyna (yapay zekâ çoğu zaman başka bir taktik seçer) ya da otomatik çözdür."
+      - "Kayıt bozulmadı - emir yalnızca savaşın içinde yaşar."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez le correctif « Protection de l'IA de bataille (archers sans l'ordre de tirer depuis une hauteur) » ACTIVÉ (onglet Crash Fixes) : l'ordre manquant est ajouté juste avant d'être utilisé et la bataille continue."
+      - "En attendant : rejouez la bataille depuis la sauvegarde automatique (l'IA choisit souvent une autre tactique) ou laissez-la se résoudre automatiquement."
+      - "La sauvegarde n'est pas endommagée - l'ordre n'existe que pendant la bataille."
+  match:
+    all:
+      - managed_exception: { frame_contains: "FormationAI.SetBehaviorWeight" }
+      - managed_exception: { frame_contains: "TacticDefensiveLine.Engage" }
+      - managed_exception: { message_contains: "Behavior weight could not be set" }
 
 # MovementOrder's static fields are built with new MovementOrder(enum), whose constructor does
 # new Timer(Mission.Current.CurrentTime, ...) - every branch 1.2.10 ... 1.5.6. Run outside a mission, the .cctor
@@ -12078,3 +12541,219 @@
       - managed_exception: { stack_contains: "Undefined target method for patch method" }
     none:
       - managed_exception: { frame_contains: "ApplyHarmonyPatches" }
+
+# BATTLE crash: a team added after BattlePowerCalculationLogic filled its once-per-battle table.
+# The throw arrives wrapped (a mod asks through reflection), so the game's frames are only in the inner
+# stack -> stack_contains. GetTotalTeamPower itself is usually inlined away.
+# Guarded by TeamPowerLateTeamSafetyPatch (team_power_late_team).
+- id: battle.team_power_late_team
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report 53c3aefc (2026-12-10, Bannerlord 1.5.7, Crash Doctor 2.3.0.1, LT_EE1259_Core15 10.0.1.0 + ReinforcementSystem 3.0.9.0): KeyNotFoundException in the TeamQuerySystem power ratio, wrapped in TargetInvocationException, under RS_CreateReinforcementTeam during Mission.AfterStart. BattlePowerCalculationLogic.GetTotalTeamPower reads _sidePowerData[side][team] raw; the table is filled once per battle. Same body on every archived branch 1.2.10 - 1.5.7."
+  requires_sources: [managed_exception]
+  title:
+    en: "Battle crash - a mod added a team the game had not counted"
+    ru: "Вылет в бою — мод добавил команду, которую игра не учла"
+    zh: "战斗崩溃——模组加入了一支游戏未统计的队伍"
+    zht: "戰鬥當機——模組加入了一支遊戲未統計的隊伍"
+    tr: "Savaş çökmesi - bir mod oyunun hesaba katmadığı bir takım ekledi"
+    fr: "Plantage en bataille - un mod a ajouté une équipe que le jeu n'avait pas comptée"
+  description:
+    en: "KeyNotFoundException in TeamQuerySystem. The game adds up the strength of every team once per battle. A mod added another team after that, the battle AI asked how strong it is, and the game found no value. It usually takes two mods together: one that adds the team (for example Reinforcement System) and one that changes the battle AI (for example Eastern Europe 1259). Shaders, the graphics driver and your save have nothing to do with it."
+    ru: "KeyNotFoundException в TeamQuerySystem. Игра подсчитывает силу всех команд один раз за бой. Мод добавил ещё одну команду позже, боевой ИИ спросил её силу, и игра не нашла значения. Обычно для этого нужны два мода сразу: один добавляет команду (например, Reinforcement System), другой меняет боевой ИИ (например, Eastern Europe 1259). Шейдеры, драйвер видеокарты и сейв ни при чём."
+    zh: "TeamQuerySystem 中的 KeyNotFoundException。游戏在每场战斗中只统计一次所有队伍的实力。某个模组之后又加入了一支队伍，战斗 AI 查询它的实力，而游戏找不到数值。通常需要两个模组同时存在：一个加入队伍（例如 Reinforcement System），另一个修改战斗 AI（例如 Eastern Europe 1259）。与着色器、显卡驱动和存档无关。"
+    zht: "TeamQuerySystem 中的 KeyNotFoundException。遊戲在每場戰鬥中只統計一次所有隊伍的實力。某個模組之後又加入了一支隊伍，戰鬥 AI 查詢它的實力，而遊戲找不到數值。通常需要兩個模組同時存在：一個加入隊伍（例如 Reinforcement System），另一個修改戰鬥 AI（例如 Eastern Europe 1259）。與著色器、顯示卡驅動和存檔無關。"
+    tr: "TeamQuerySystem içinde KeyNotFoundException. Oyun tüm takımların gücünü savaş başına bir kez hesaplar. Bir mod sonradan başka bir takım ekledi, savaş yapay zekâsı onun gücünü sordu ve oyun bir değer bulamadı. Bunun için genellikle iki mod birlikte gerekir: biri takımı ekler (örneğin Reinforcement System), diğeri savaş yapay zekâsını değiştirir (örneğin Eastern Europe 1259). Gölgelendiricilerin, ekran kartı sürücüsünün ve kaydının bununla ilgisi yok."
+    fr: "KeyNotFoundException dans TeamQuerySystem. Le jeu calcule la force de toutes les équipes une seule fois par bataille. Un mod a ajouté une autre équipe ensuite, l'IA de combat a demandé sa force et le jeu n'a trouvé aucune valeur. Il faut en général deux mods à la fois : l'un ajoute l'équipe (par exemple Reinforcement System), l'autre modifie l'IA de combat (par exemple Eastern Europe 1259). Les shaders, le pilote graphique et votre sauvegarde n'y sont pour rien."
+  fix:
+    en:
+      - "Update Crash Doctor and keep \"Battle crash guard (team added after the strength count)\" ON in the Crash Fixes tab."
+      - "If the battle still crashes, turn off the mod that adds reinforcement teams (for example Reinforcement System) and try again. Copy your save first."
+      - "Send the report to the authors of both mods: the mods in the call path are listed in it."
+    ru:
+      - "Обнови Crash Doctor и держи «Защита от вылета в бою (команда добавлена после подсчёта сил)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей»."
+      - "Если бой всё равно вылетает, выключи мод, который добавляет команды подкреплений (например, Reinforcement System), и попробуй снова. Сначала сделай копию сейва."
+      - "Отправь отчёт авторам обоих модов: в нём перечислены моды из цепочки вызовов."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「战斗崩溃防护（实力统计之后才加入的队伍）」为开。"
+      - "如果战斗仍然崩溃，请关闭加入援军队伍的模组（例如 Reinforcement System）后再试。请先备份存档。"
+      - "把报告发给两个模组的作者：其中列出了调用链中的模组。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「戰鬥崩潰防護（實力統計之後才加入的隊伍）」為開。"
+      - "如果戰鬥仍然當機，請關閉加入援軍隊伍的模組（例如 Reinforcement System）後再試。請先備份存檔。"
+      - "把報告發給兩個模組的作者：其中列出了呼叫鏈中的模組。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Savaş çökme koruması (güç hesabından sonra eklenen takım)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut."
+      - "Savaş yine çökerse takviye takımları ekleyen modu (örneğin Reinforcement System) kapatıp yeniden dene. Önce kaydının bir kopyasını al."
+      - "Raporu iki modun yazarlarına da gönder: çağrı zincirindeki modlar içinde listelenir."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Protection contre un plantage en bataille (équipe ajoutée après le calcul des forces) » ACTIVÉ sur l'onglet Crash Fixes."
+      - "Si la bataille plante encore, désactivez le mod qui ajoute des équipes de renfort (par exemple Reinforcement System) et réessayez. Copiez d'abord votre sauvegarde."
+      - "Envoyez le rapport aux auteurs des deux mods : les mods de la chaîne d'appels y sont listés."
+  match:
+    all:
+      - managed_exception: { stack_contains: "KeyNotFoundException" }
+      - managed_exception: { stack_contains: "MountAndBlade.TeamQuerySystem" }
+    none:
+      - managed_exception: { stack_contains: "CalculateTeamPowers" }
+
+# Entering a settlement scene with an empty entry in LocationEncounter.CharactersAccompanyingPlayer.
+# A throw deeper down, while one of them is being spawned, is a different failure -> none: SpawnWanderingAgent.
+# Guarded by AccompanyingCharacterNullSafetyPatch (accompanying_character_null).
+- id: mission.accompanying_character_null_nre
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report 3283da7f (2026-11-28, Bannerlord 1.5.7, Crash Doctor 2.3.0.1, three times): NullReferenceException in MissionLocationLogic.SpawnCharactersAccompanyingPlayer at IL_02FC under VillageMissionController.AfterStart. A replica of the method gives that offset only for an empty LocationCharacter or Character. LocationEncounter.AddAccompanyingCharacter accepts null while the list is empty; TravelToVillageTutorialQuest passes GetLocationCharacterOfHero(ElderBrother) unchecked. LocationEncounter is identical on every archived branch 1.2.10 - 1.5.7."
+  requires_sources: [managed_exception]
+  title:
+    en: "Crash on entering a settlement - an empty entry among your companions"
+    ru: "Вылет при входе в поселение — пустая запись среди твоих спутников"
+    zh: "进入定居点时崩溃——同行者名单中有空记录"
+    zht: "進入定居點時當機——同行者名單中有空記錄"
+    tr: "Yerleşime girerken çökme - yoldaşların arasında boş bir kayıt"
+    fr: "Plantage à l'entrée d'une localité - une entrée vide parmi vos compagnons"
+  description:
+    en: "NullReferenceException in SpawnCharactersAccompanyingPlayer. When you enter a village, town or castle, the game places the characters who walk with you. One entry in that list was empty, and the game does not check for it. The tutorial can cause this: it looks for your brother in the village and adds him without checking that he was found. In the known case the player had turned the brother into a child with a mod; how that makes him disappear is not known. Shaders and the graphics driver have nothing to do with it."
+    ru: "NullReferenceException в SpawnCharactersAccompanyingPlayer. При входе в деревню, город или замок игра расставляет персонажей, которые идут с тобой. Одна запись в этом списке оказалась пустой, а игра этого не проверяет. Так бывает в обучении: оно ищет в деревне твоего брата и добавляет его, не проверив, нашёлся ли он. В известном случае игрок сделал брата ребёнком с помощью мода; почему брат после этого пропадает, неизвестно. Шейдеры и драйвер видеокарты ни при чём."
+    zh: "SpawnCharactersAccompanyingPlayer 中的 NullReferenceException。进入村庄、城镇或城堡时，游戏会安置与你同行的角色。名单中有一条记录是空的，而游戏没有检查。教程可能导致这种情况：它在村庄里寻找你的兄弟，没有确认是否找到就把他加入名单。在已知案例中，玩家用模组把兄弟变成了孩子；他为何因此消失尚不清楚。与着色器和显卡驱动无关。"
+    zht: "SpawnCharactersAccompanyingPlayer 中的 NullReferenceException。進入村莊、城鎮或城堡時，遊戲會安置與你同行的角色。名單中有一筆記錄是空的，而遊戲沒有檢查。教學可能導致這種情況：它在村莊裡尋找你的兄弟，沒有確認是否找到就把他加入名單。在已知案例中，玩家用模組把兄弟變成了孩子；他為何因此消失尚不清楚。與著色器和顯示卡驅動無關。"
+    tr: "SpawnCharactersAccompanyingPlayer içinde NullReferenceException. Bir köye, şehre veya kaleye girdiğinde oyun seninle yürüyen karakterleri yerleştirir. Listedeki bir kayıt boştu ve oyun bunu denetlemez. Eğitim bölümü buna yol açabilir: köyde kardeşini arar ve bulunup bulunmadığına bakmadan onu ekler. Bilinen örnekte oyuncu bir modla kardeşini çocuğa dönüştürmüştü; bunun onu neden kaybettirdiği bilinmiyor. Gölgelendiricilerin ve ekran kartı sürücüsünün bununla ilgisi yok."
+    fr: "NullReferenceException dans SpawnCharactersAccompanyingPlayer. Quand vous entrez dans un village, une ville ou un château, le jeu place les personnages qui marchent avec vous. Une entrée de cette liste était vide, et le jeu ne le vérifie pas. Le didacticiel peut en être la cause : il cherche votre frère dans le village et l'ajoute sans vérifier qu'il l'a trouvé. Dans le cas connu, le joueur avait fait du frère un enfant avec un mod ; on ignore pourquoi cela le fait disparaître. Les shaders et le pilote graphique n'y sont pour rien."
+  fix:
+    en:
+      - "Update Crash Doctor and keep \"Settlement entry crash guard (empty companion entry)\" ON in the Crash Fixes tab."
+      - "If you changed your brother's age during the tutorial, load a save from before the change, or make him an adult again until the tutorial is finished."
+      - "If someone who should be with you is missing and a quest does not move on, load an earlier save."
+    ru:
+      - "Обнови Crash Doctor и держи «Защита от вылета при входе в поселение (пустая запись спутника)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей»."
+      - "Если ты менял возраст брата во время обучения, загрузи сейв до этого изменения или снова сделай его взрослым, пока обучение не закончится."
+      - "Если рядом нет того, кто должен быть с тобой, и задание не двигается дальше, загрузи более ранний сейв."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「进入定居点崩溃防护（空的同行者记录）」为开。"
+      - "如果你在教程期间改过兄弟的年龄，请读取更改之前的存档，或在教程结束前把他改回成年人。"
+      - "如果应当与你同行的人不见了，任务也无法推进，请读取更早的存档。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「進入定居點當機防護（空的同行者記錄）」為開。"
+      - "如果你在教學期間改過兄弟的年齡，請讀取更改之前的存檔，或在教學結束前把他改回成年人。"
+      - "如果應當與你同行的人不見了，任務也無法推進，請讀取更早的存檔。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Yerleşime giriş çökme koruması (boş yoldaş kaydı)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut."
+      - "Eğitim sırasında kardeşinin yaşını değiştirdiysen değişiklikten önceki bir kaydı yükle ya da eğitim bitene kadar onu yeniden yetişkin yap."
+      - "Yanında olması gereken biri yoksa ve görev ilerlemiyorsa daha eski bir kayıt yükle."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Protection contre un plantage à l'entrée d'une localité (entrée de compagnon vide) » ACTIVÉ sur l'onglet Crash Fixes."
+      - "Si vous avez changé l'âge de votre frère pendant le didacticiel, chargez une sauvegarde antérieure à ce changement ou rendez-le adulte jusqu'à la fin du didacticiel."
+      - "Si quelqu'un qui devrait être avec vous est absent et qu'une quête n'avance plus, chargez une sauvegarde plus ancienne."
+  match:
+    all:
+      - managed_exception: { frame_contains: "SpawnCharactersAccompanyingPlayer" }
+      - managed_exception: { type_contains: "NullReference" }
+    none:
+      - managed_exception: { frame_contains: "SpawnWanderingAgent" }
+
+# Realm of Thrones story siege, client bfe09dca. SetupSiegeAttackers reads <leader>.PartyBelongedTo and
+# dereferences it on the next line; a lord whose party was just destroyed has none. The four siege events share
+# the body and the frame suffix. Guarded by RotSiegeLeaderWithoutPartySafetyPatch.
+- id: campaign.rot_siege_leader_without_party_nre
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "Client crash report bfe09dca (2026-12-05, Bannerlord 1.5.7, Realm of Thrones 8.2.0.5): NullReferenceException in ROT.Events.BlackwaterSiegeEvent.SetupSiegeAttackers at IL_0017, right after Hero.get_PartyBelongedTo, under ROTEventBehavior.OnHourlyTick. ROT 7.0 has the same IL; BastardsSiegeEvent, HarrenhalSiegeEvent and WallSiegeEvent carry the same body. The SetupSiegeArmy flag is saved, so a save made inside the window crashes again."
+  requires_sources: [managed_exception]
+  title:
+    en: "Realm of Thrones crash - a story siege starts, but its lord has no party"
+    ru: "Вылет Realm of Thrones — начинается сюжетная осада, а у её лорда нет отряда"
+    zh: "Realm of Thrones 崩溃——剧情攻城开始时率军领主没有部队"
+    zht: "Realm of Thrones 當機——劇情攻城開始時率軍領主沒有部隊"
+    tr: "Realm of Thrones çökmesi - hikâye kuşatması başlıyor, ama lordunun birliği yok"
+    fr: "Plantage de Realm of Thrones - un siège de l'histoire commence, mais son seigneur n'a pas de groupe"
+  description:
+    en: "NullReferenceException in SetupSiegeAttackers. Realm of Thrones starts a story siege (King's Landing, Winterfell, Harrenhal or the Wall) and puts a certain lord at its head. His party was destroyed shortly before, the mod does not check for that and crashes. The state is kept in the save, so it repeats every game hour until the lord has a party again. Shaders, the graphics driver and the game files have nothing to do with it."
+    ru: "NullReferenceException в SetupSiegeAttackers. Realm of Thrones начинает сюжетную осаду (Королевская Гавань, Винтерфелл, Харренхол или Стена) и ставит во главе определённого лорда. Его отряд незадолго до этого разбили, мод этого не проверяет и падает. Состояние хранится в сейве, поэтому вылет повторяется каждый игровой час, пока у лорда снова не появится отряд. Шейдеры, драйвер видеокарты и файлы игры ни при чём."
+    zh: "SetupSiegeAttackers 中的 NullReferenceException。Realm of Thrones 开始一场剧情攻城（君临、临冬城、赫伦堡或长城），并由特定领主率领。他的部队不久前被击溃，模组没有检查这一点，于是崩溃。该状态保存在存档中，因此在该领主再次拥有部队之前，每个游戏小时都会重复崩溃。与着色器、显卡驱动和游戏文件无关。"
+    zht: "SetupSiegeAttackers 中的 NullReferenceException。Realm of Thrones 開始一場劇情攻城（君臨、臨冬城、赫倫堡或長城），並由特定領主率領。他的部隊不久前被擊潰，模組沒有檢查這一點，於是當機。該狀態保存在存檔中，因此在該領主再次擁有部隊之前，每個遊戲小時都會重複當機。與著色器、顯示卡驅動和遊戲檔案無關。"
+    tr: "SetupSiegeAttackers içinde NullReferenceException. Realm of Thrones bir hikâye kuşatması (King's Landing, Winterfell, Harrenhal ya da Sur) başlatır ve başına belirli bir lordu koyar. Lordun birliği kısa süre önce yok edilmiştir; mod bunu denetlemez ve çöker. Durum kayıtta tutulur, bu yüzden lordun yeniden birliği olana kadar her oyun saatinde tekrarlanır. Gölgelendiricilerin, ekran kartı sürücüsünün ve oyun dosyalarının bununla ilgisi yok."
+    fr: "NullReferenceException dans SetupSiegeAttackers. Realm of Thrones lance un siège de l'histoire (Port-Réal, Winterfell, Harrenhal ou le Mur) et place un seigneur précis à sa tête. Son groupe a été détruit peu avant, le mod ne le vérifie pas et plante. Cet état est conservé dans la sauvegarde : le plantage se répète donc à chaque heure de jeu tant que le seigneur n'a pas de nouveau un groupe. Les shaders, le pilote graphique et les fichiers du jeu n'y sont pour rien."
+  fix:
+    en:
+      - "Update Crash Doctor and keep \"Realm of Thrones siege crash guard (its lord has no party)\" ON in the Crash Fixes tab. The siege waits for the lord and the game goes on."
+      - "Without the guard, load a save made a few days before the siege, so that the lord's party has a chance to survive."
+      - "Send the report to the Realm of Thrones authors: SetupSiegeAttackers has to check that the lord has a party."
+    ru:
+      - "Обнови Crash Doctor и держи «Защита от вылета при осаде Realm of Thrones (у лорда нет отряда)» ВКЛЮЧЁННОЙ на вкладке «Фиксы крашей». Осада подождёт лорда, игра пойдёт дальше."
+      - "Без защиты загрузи сейв за несколько дней до осады, чтобы отряд лорда мог уцелеть."
+      - "Отправь отчёт авторам Realm of Thrones: SetupSiegeAttackers должен проверять, есть ли у лорда отряд."
+    zh:
+      - "更新 Crash Doctor，并在「崩溃修复」页保持「Realm of Thrones 攻城崩溃防护（率军领主没有部队）」为开。攻城会等待该领主，游戏继续进行。"
+      - "如果没有此防护，请读取攻城前几天的存档，让该领主的部队有机会存活。"
+      - "把报告发给 Realm of Thrones 的作者：SetupSiegeAttackers 需要检查领主是否拥有部队。"
+    zht:
+      - "更新 Crash Doctor，並在「崩潰修復」頁保持「Realm of Thrones 攻城當機防護（率軍領主沒有部隊）」為開。攻城會等待該領主，遊戲繼續進行。"
+      - "如果沒有此防護，請讀取攻城前幾天的存檔，讓該領主的部隊有機會存活。"
+      - "把報告發給 Realm of Thrones 的作者：SetupSiegeAttackers 需要檢查領主是否擁有部隊。"
+    tr:
+      - "Crash Doctor'ı güncelle ve «Realm of Thrones kuşatma çökme koruması (lordun birliği yok)» düzeltmesini Çökme Düzeltmeleri sekmesinde AÇIK tut. Kuşatma lordu bekler, oyun devam eder."
+      - "Koruma yoksa kuşatmadan birkaç gün önceki bir kaydı yükle; böylece lordun birliği ayakta kalabilir."
+      - "Raporu Realm of Thrones yazarlarına gönder: SetupSiegeAttackers, lordun birliği olup olmadığını denetlemeli."
+    fr:
+      - "Mettez Crash Doctor à jour et gardez « Protection contre un plantage de siège Realm of Thrones (le seigneur n'a pas de groupe) » ACTIVÉ sur l'onglet Crash Fixes. Le siège attend le seigneur et le jeu continue."
+      - "Sans la protection, chargez une sauvegarde faite quelques jours avant le siège, pour que le groupe du seigneur ait une chance de survivre."
+      - "Envoyez le rapport aux auteurs de Realm of Thrones : SetupSiegeAttackers doit vérifier que le seigneur a un groupe."
+  match:
+    all:
+      - managed_exception: { frame_contains: "SiegeEvent.SetupSiegeAttackers" }
+      - managed_exception: { type_contains: "NullReference" }
+
+# Harmony's own refusal: a hook asks for an argument by a name the target does not have. The evidence lines
+# (method, its real arguments, the likely new name, the mod) come from Crashes/HarmonyParameterAnalyzer.
+- id: startup.harmony_parameter_not_found
+  category: managed
+  severity: critical
+  confidence: high
+  evidence_source: "HarmonyLib: a patch argument that matches neither a special name nor an argument of the original method throws Exception 'Parameter \"x\" not found in method <signature>', usually wrapped in HarmonyException, and the patch is not applied."
+  requires_sources: [managed_exception]
+  title:
+    en: "A mod does not fit this game version - Harmony cannot apply its patch"
+    ru: "Мод не подходит к этой версии игры — Harmony не может поставить его патч"
+    zh: "模组与此游戏版本不匹配——Harmony 无法应用其补丁"
+    zht: "模組與此遊戲版本不符——Harmony 無法套用其修補"
+    tr: "Bir mod bu oyun sürümüne uymuyor - Harmony yamasını uygulayamıyor"
+    fr: "Un mod ne convient pas à cette version du jeu - Harmony ne peut pas appliquer son correctif"
+  description:
+    en: "The error reads: Parameter \"...\" not found in method ... A mod changes a game method and asks for one of its arguments by name, but in the running game the method has no argument with that name. Usually the game renamed it in an update and the mod was built for another version. Harmony then refuses the whole patch. The details below show the method, the arguments it really has and, when it is clear, the new name."
+    ru: "Текст ошибки: Parameter \"...\" not found in method ... Мод меняет метод игры и запрашивает один из его аргументов по имени, но в запущенной игре у метода нет аргумента с таким именем. Обычно игра переименовала его в обновлении, а мод собран под другую версию. Тогда Harmony отказывается ставить весь патч. Ниже показаны метод, его настоящие аргументы и, если это очевидно, новое имя."
+    zh: "错误文本：Parameter \"...\" not found in method ... 某个模组修改游戏方法，并按名称请求其中一个参数，但在当前运行的游戏中该方法没有这个名称的参数。通常是游戏在更新中将其改名，而模组是为其他版本编译的。于是 Harmony 拒绝整个补丁。下方详情列出该方法、它实际拥有的参数，以及在可以确定时的新名称。"
+    zht: "錯誤文字：Parameter \"...\" not found in method ... 某個模組修改遊戲方法，並按名稱要求其中一個參數，但在目前執行的遊戲中該方法沒有這個名稱的參數。通常是遊戲在更新中將其改名，而模組是為其他版本編譯的。於是 Harmony 拒絕整個修補。下方詳情列出該方法、它實際擁有的參數，以及在可以確定時的新名稱。"
+    tr: "Hata metni: Parameter \"...\" not found in method ... Bir mod bir oyun metodunu değiştirir ve bağımsız değişkenlerinden birini adıyla ister, ama çalışan oyunda metodun bu adda bir değişkeni yoktur. Genellikle oyun bir güncellemede adını değiştirmiştir ve mod başka bir sürüm için derlenmiştir. Harmony o zaman yamanın tamamını reddeder. Aşağıdaki ayrıntılar metodu, gerçekten sahip olduğu değişkenleri ve belliyse yeni adı gösterir."
+    fr: "Le texte de l'erreur : Parameter \"...\" not found in method ... Un mod modifie une méthode du jeu et demande l'un de ses arguments par son nom, mais dans le jeu lancé la méthode n'a pas d'argument de ce nom. En général, le jeu l'a renommé lors d'une mise à jour et le mod a été compilé pour une autre version. Harmony refuse alors tout le correctif. Les détails ci-dessous montrent la méthode, les arguments qu'elle possède réellement et, quand c'est clair, le nouveau nom."
+  fix:
+    en:
+      - "Update the mod named in the details to a build made for your game version."
+      - "If there is no such build, turn the mod off."
+      - "Send the report to the mod's author: it already contains the method and its real arguments."
+    ru:
+      - "Обнови мод, названный в деталях, до сборки под твою версию игры."
+      - "Если такой сборки нет, выключи мод."
+      - "Отправь отчёт автору мода: в нём уже есть метод и его настоящие аргументы."
+    zh:
+      - "把详情中列出的模组更新为适配你游戏版本的版本。"
+      - "如果没有这样的版本，请关闭该模组。"
+      - "把报告发给模组作者：其中已包含该方法及其实际参数。"
+    zht:
+      - "把詳情中列出的模組更新為適配你遊戲版本的版本。"
+      - "如果沒有這樣的版本，請關閉該模組。"
+      - "把報告發給模組作者：其中已包含該方法及其實際參數。"
+    tr:
+      - "Ayrıntılarda adı geçen modu, oyun sürümün için yapılmış bir sürüme güncelle."
+      - "Böyle bir sürüm yoksa modu kapat."
+      - "Raporu modun yazarına gönder: metot ve gerçek değişkenleri içinde yer alıyor."
+    fr:
+      - "Mettez à jour le mod nommé dans les détails vers une version faite pour votre version du jeu."
+      - "S'il n'en existe pas, désactivez le mod."
+      - "Envoyez le rapport à l'auteur du mod : il contient déjà la méthode et ses vrais arguments."
+  match:
+    all:
+      - managed_exception: { stack_contains: "Parameter \"" }
+      - managed_exception: { stack_contains: "\" not found in method " }

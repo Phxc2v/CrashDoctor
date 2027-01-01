@@ -98,6 +98,8 @@
     <string id="cd_hint_emergency_save" text="当游戏即将因 .NET 错误崩溃时，Crash Doctor 会尝试最后进行一次另存为，以免你丢失数小时进度。保存为 “CrashDoctor_Emergency_&lt;timestamp&gt;”。" />
     <string id="cd_hint_native_crash_log" text="当发生原生崩溃（访问冲突、堆栈溢出、堆损坏）时，向 crashdoctor.log 写入一行摘要。崩溃本身不受影响 —— TaleWorlds 的转储仍会发生。" />
     <string id="cd_hint_ui_error_patching" text="包裹一组精选的界面刷新方法（百科、物品栏、队伍、家族、王国、任务）。仅覆盖界面 —— 战斗、AI、每日刷新、任务场景不受保护。" />
+    <string id="cd_toggle_hide_toasts" text="隐藏已避免崩溃的提示" />
+    <string id="cd_hint_hide_toasts" text="关闭屏幕上关于已避免的崩溃和已跳过错误的消息。防护继续工作，所有情况仍会记录到“已避免”页和日志中。" />
 
   </strings>
 </base>

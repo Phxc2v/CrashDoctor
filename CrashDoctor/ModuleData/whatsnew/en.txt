@@ -1,38 +1,42 @@
 Thanks for using Crash Doctor!
 
-OUR OWN BUG, FIXED
+OUR OWN BUGS, FIXED
 
-• On some setups Crash Doctor itself broke every battle until the game was restarted: one of its guards was installed on the campaign map and damaged the game's battle-order type. It now installs only inside a battle. Saves were not affected.
+• The Mods tab marked mods made for the new game version red (RBM and Magnum Opus on 1.5.7). An old verdict no longer carries over to another version of a mod.
 
-SECURITY
+• On Bannerlord 1.5.7 towns got no smithing orders, and the journal showed hundreds of false "prevented crashes". Orders are back. Saves were not affected.
 
-• Administrator actions no longer accept folder names or files that could be turned into commands. Links open only web addresses. The mod database can no longer be replaced by a file next to the mod.
+• A crash during character creation was counted as prevented. It no longer is, and its real cause goes to the log.
+
+NEW
+
+• The Mods tab now checks the calls each mod makes against the game you are running and lists what is missing.
+
+• A switch on the Settings tab: "Hide messages about prevented crashes". Protection keeps working.
+
+• The Harmony error "Parameter not found in method" is now explained in plain words.
+
+• The report shows which mods can cancel the game's own code.
+
+• A warning when the Safe Mode of the Patchwarden mod is on: it hides some errors from Crash Doctor.
 
 NEW CRASH GUARDS
 
-• Map crash when an item from a removed mod (no category) reaches a town: the item is repaired.
+• Save that will not load because of an item with no category.
 
-• Map crash when a mod moves a dead hero into a settlement (LT Education).
+• Crash on entering a village, town or castle because of an empty entry among your companions.
 
-• Battle crash from empty copies of troops in a save: replaced with the real troops after loading, and new copies are stopped when a mod adds them.
+• Realm of Thrones: crash when the lord leading a story siege has no party.
 
-• Map crash when a route is searched to a point off the walkable map.
+• Crash while a battle loads when a mod adds a reinforcement team (Reinforcement System with Eastern Europe 1259).
 
-• Daily map crash when a hero carries a weapon in the banner slot.
+• The game closing because it cannot write to its shader folder: the folder is checked at startup, and you get a warning with the steps to take.
 
-• Clan screen crash when a workshop type has no id.
+• Map crash after moving a save to Bannerlord 1.5: a hero in a party whose own party link is empty.
 
-• Save that will not load because a village owns a patrol.
+• Battle crash when archers are sent to a cliff without the matching order (The Old Realms).
 
-• Crash on returning to the map after a battle: ground height asked on a scene with no ground.
-
-• The caravan guard now also covers a merchant who is not in any settlement.
-
-CRASH DIAGNOSIS
-
-• New cards: every battle crashing after the battle-order type broke; a weapon leaving a hand while its sound plays; a War Sails ship model already removed.
-
-• "Remove Faster Ships" is shown only when you have Faster Ships, and the "integrity check failed" card only on an unmodded game.
+• Daily map crash caused by a dead hero that a mod set back to life.
 
 Crash Doctor is made by one person and lives on donations. If it has saved you a battle or a save, the Donate button is at the bottom of its window.
 

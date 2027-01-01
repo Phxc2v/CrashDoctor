@@ -99,6 +99,8 @@
     <string id="cd_hint_emergency_save" text="When the game is about to crash with a .NET error, Crash Doctor tries one last SaveAs so you don't lose hours of progress. Saves under 'CrashDoctor_Emergency_&lt;timestamp&gt;'." />
     <string id="cd_hint_native_crash_log" text="Writes a one-line summary to crashdoctor.log when a native crash occurs (access violation, stack overflow, heap corruption). The crash itself is not affected — TaleWorlds' dump still happens." />
     <string id="cd_hint_ui_error_patching" text="Wraps a hand-picked list of UI refresh methods (Encyclopedia, Inventory, Party, Clan, Kingdom, Quests). Covers UI ONLY — battles, AI, daily tick, missions stay unprotected." />
+    <string id="cd_toggle_hide_toasts" text="Hide messages about prevented crashes" />
+    <string id="cd_hint_hide_toasts" text="Turns off the on-screen lines about prevented crashes and skipped errors. The protections keep working, and everything is still written to the &quot;Prevented&quot; tab and the log." />
 
   </strings>
 </base>
